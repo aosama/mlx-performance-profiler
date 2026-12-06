@@ -38,6 +38,8 @@ h2 { font-size: 15px; margin: 6px 0 10px; padding-bottom: 6px; border-bottom: 1p
 .note { color: var(--muted); font-size: 12px; max-width: 980px; }
 .note.calibration-busy { color: var(--ink); background: var(--panel); border: 1px solid var(--rule);
   border-left: 4px solid var(--slice-scheduling); border-radius: 6px; padding: 8px 12px; }
+.note.different-work { color: var(--ink); background: var(--panel); border: 1px solid var(--rule);
+  border-left: 4px solid var(--slice-queued); border-radius: 6px; padding: 8px 12px; }
 .verdict { font-size: 15px; font-weight: 600; max-width: 980px; margin: 4px 0 12px;
   background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--slice-compute);
   border-radius: 6px; padding: 10px 14px; }

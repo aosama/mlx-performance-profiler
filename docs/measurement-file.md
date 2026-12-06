@@ -198,9 +198,10 @@ each variant's own file, which the record names.
 | Field | Meaning |
 |---|---|
 | `schema_version`, `kind` | `2`, `"comparison"` |
+| `comparison_kind` | `"same_work"` (the default: outputs checked to match) or `"different_work"` (output guard skipped deliberately) |
 | `baseline`, `candidate` | `variant_name`, and `measurement_file`: that variant's measurement file, relative to this one |
 | `metrics.job_wall_us`, `metrics.gpu_span_us`, `metrics.host_submission_us` | one record per metric, below |
-| `output_agreement` | `output_count`, and `max_absolute_difference` between the two variants' outputs (float32) |
+| `output_agreement` | `output_count`, and `max_absolute_difference` between the two variants' outputs (float32); `null` when `comparison_kind` is `"different_work"` |
 | `memory` | memory judged on the same uninstrumented rounds: `metrics.peak_mlx_active_added_bytes`, `metrics.mlx_held_change_bytes`, `metrics.system_wired_at_end_bytes` (metric records in bytes), and per variant `baseline` and `candidate`: `rounds_crossing_wire_limit`, `rounds_with_compression` and `rounds[]`, each [a run's `memory`](#a-runs-memory); `null` for a record written before 0.6 |
 
 Each metric record:

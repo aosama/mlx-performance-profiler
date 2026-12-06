@@ -4,8 +4,9 @@
 #include "progress_reporter.h"
 
 #include <array>
-#include <string>
 #include <cstdio>
+#include <limits>
+#include <string>
 
 namespace mlx_perf {
 namespace {
@@ -61,6 +62,7 @@ void begin_pass_on_both(PairSide& baseline_side, PairSide& candidate_side,
 }
 
 OutputAgreement run_warm_ups(PairSide& baseline_side, PairSide& candidate_side,
+                             ComparisonKind comparison_kind,
                              ScheduleProgress& schedule_progress) {
   begin_pass_on_both(baseline_side, candidate_side, schedule_progress, "warm_up",
                      "warm-up, both variants (compile/JIT; discarded)");
@@ -68,6 +70,9 @@ OutputAgreement run_warm_ups(PairSide& baseline_side, PairSide& candidate_side,
   schedule_progress.step_done();
   const auto candidate_outputs = run_warm_up(candidate_side.timed_factory);
   schedule_progress.step_done();
+  if (comparison_kind == ComparisonKind::different_work) {
+    return OutputAgreement{0, std::numeric_limits<double>::quiet_NaN()};
+  }
   return compare_outputs(baseline_outputs, candidate_outputs);
 }
 
@@ -143,8 +148,9 @@ void run_serial_passes(PairSide& baseline_side, PairSide& candidate_side,
 PairedMeasurement measure_pair(
     const ComparedJob& baseline_job, const ComparedJob& candidate_job,
     const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
-    const TimelineOptions& timeline_options, MeasurementObserver* measurement_observer) {
+    const PairOptions& pair_options, MeasurementObserver* measurement_observer) {
   PairedMeasurement paired_measurement;
+  paired_measurement.comparison_kind = pair_options.comparison_kind;
   PairSide baseline_side(baseline_job, paired_measurement.baseline,
                          paired_measurement.baseline_rounds);
   PairSide candidate_side(candidate_job, paired_measurement.candidate,
@@ -155,12 +161,12 @@ PairedMeasurement measure_pair(
   // One shared bracket for both sides: a single before/after calibration pair,
   // merged once, so baseline and candidate are judged against identical ceilings.
   MachineCeilings before_passes_ceilings = measure_machine_ceilings("before passes");
-  paired_measurement.output_agreement =
-      run_warm_ups(baseline_side, candidate_side, schedule_progress);
+  paired_measurement.output_agreement = run_warm_ups(
+      baseline_side, candidate_side, pair_options.comparison_kind, schedule_progress);
   run_uninstrumented_rounds(baseline_side, candidate_side, schedule_progress);
   run_gpu_span_rounds(baseline_side, candidate_side, stream_index_to_stream, schedule_progress);
   run_illustrative_timelines(baseline_side, candidate_side, stream_index_to_stream,
-                             timeline_options, schedule_progress);
+                             pair_options.timeline_options, schedule_progress);
   run_serial_passes(baseline_side, candidate_side, stream_index_to_stream, schedule_progress);
   paired_measurement.baseline.machine_ceilings =
       merge_faster_of_two(before_passes_ceilings, measure_machine_ceilings("after passes"));

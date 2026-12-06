@@ -91,6 +91,20 @@ JsonValue build_memory_comparison_record(const PairComparisons& pair_comparisons
       {"candidate", build_rounds_memory_record(candidate_rounds.memory_figures)}});
 }
 
+JsonValue build_output_agreement_record(const PairedMeasurement& paired_measurement) {
+  if (paired_measurement.comparison_kind == ComparisonKind::different_work) {
+    return JsonValue();
+  }
+  return JsonValue(Object{
+      {"output_count", json_number(paired_measurement.output_agreement.output_count)},
+      {"max_absolute_difference",
+       json_number(paired_measurement.output_agreement.max_absolute_difference)}});
+}
+
+std::string comparison_kind_name(ComparisonKind comparison_kind) {
+  return comparison_kind == ComparisonKind::different_work ? "different_work" : "same_work";
+}
+
 } // namespace
 
 JsonValue build_comparison_record(const PairedMeasurement& paired_measurement,
@@ -102,6 +116,7 @@ JsonValue build_comparison_record(const PairedMeasurement& paired_measurement,
   return JsonValue(Object{
       {"schema_version", json_number(MEASUREMENT_SCHEMA_VERSION)},
       {"kind", json_text("comparison")},
+      {"comparison_kind", json_text(comparison_kind_name(paired_measurement.comparison_kind))},
       {"baseline", variant_reference(paired_measurement.baseline, baseline_measurement_file)},
       {"candidate",
        variant_reference(paired_measurement.candidate, candidate_measurement_file)},
@@ -117,10 +132,7 @@ JsonValue build_comparison_record(const PairedMeasurement& paired_measurement,
                          baseline_rounds.host_submission_microseconds,
                          candidate_rounds.host_submission_microseconds)}})},
       {"memory", build_memory_comparison_record(pair_comparisons, baseline_rounds, candidate_rounds)},
-      {"output_agreement", JsonValue(Object{
-          {"output_count", json_number(paired_measurement.output_agreement.output_count)},
-          {"max_absolute_difference",
-           json_number(paired_measurement.output_agreement.max_absolute_difference)}})}});
+      {"output_agreement", build_output_agreement_record(paired_measurement)}});
 }
 
 } // namespace mlx_perf

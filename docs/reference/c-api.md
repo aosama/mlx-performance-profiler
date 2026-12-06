@@ -50,6 +50,20 @@ int mlx_perf_compare_to_report(const mlx_perf_variant* baseline,
 
 Measures two implementations of one job with their runs interleaved (12 rounds, order flipped every round) and writes `<report_file_base>.html` (the comparison, opening with its verdict), `<report_file_base>.json` (the [comparison record](../measurement-file.md#the-comparison-record-kind-comparison)) and, per variant, `<report_file_base>_<variant_name>.html` and `.json`. Fails, writing nothing, when the two jobs' outputs differ in count, shape or dtype, or the variant names are unusable. `summary` may be `NULL`. Guide: [Comparing two implementations](../comparing-implementations.md).
 
+### mlx_perf_compare_to_report_with_options
+
+```c
+int mlx_perf_compare_to_report_with_options(const mlx_perf_variant* baseline,
+                                            const mlx_perf_variant* candidate,
+                                            const char* report_title,
+                                            const char* output_directory,
+                                            const char* report_file_base,
+                                            const mlx_perf_compare_options* options,
+                                            mlx_perf_comparison_summary* summary);
+```
+
+Same as `mlx_perf_compare_to_report`, with explicit options (`options` may be `NULL` for the defaults). Set `options->struct_size = sizeof(mlx_perf_compare_options)` and `options->allow_different_outputs = 1` to compare two jobs whose outputs differ in count, shape or dtype (the verdict is then labelled as a cost difference between different work, `output_agreement` is `null` in the JSON record, and `summary->max_absolute_output_difference` is `NaN`). Guide: [Comparing two implementations](../comparing-implementations.md#comparing-jobs-that-do-different-amounts-of-work).
+
 ### mlx_perf_compare_procedures_to_report
 
 ```c
@@ -162,6 +176,17 @@ typedef struct mlx_perf_variant {
 ```
 
 One implementation in a comparison. `variant_name` becomes part of file names: non-empty, no `/`, and different from the other variant's ignoring case.
+
+### mlx_perf_compare_options
+
+```c
+typedef struct mlx_perf_compare_options {
+  size_t struct_size;
+  int allow_different_outputs;
+} mlx_perf_compare_options;
+```
+
+Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared.
 
 ### mlx_perf_metric_comparison
 
@@ -329,7 +354,7 @@ The value of `mlx_perf_metric_comparison.verdict`. Lower time is better. `MLX_PE
 
 ```c
 #define MLX_PERF_VERSION_MAJOR 0
-#define MLX_PERF_VERSION_MINOR 6
+#define MLX_PERF_VERSION_MINOR 7
 #define MLX_PERF_VERSION_PATCH 0
 #define MLX_PERF_VERSION_STRING "0.7.0"
 ```

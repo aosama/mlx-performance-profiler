@@ -8,6 +8,7 @@
 
 #include "mlx/mlx.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -203,7 +204,7 @@ void should_time_both_variants_per_stage_when_asked() {
   const StagedLoggingJobFactory cos_job(fixture.job_stream, false);
   const PairedMeasurement paired_measurement =
       measure_pair({"sin", sin_job}, {"cos", cos_job}, fixture.stream_index_to_stream,
-                   {GranularityChoice::per_stage});
+                   PairOptions{{GranularityChoice::per_stage}});
   for (const VariantMeasurement* variant : {&paired_measurement.baseline,
                                             &paired_measurement.candidate}) {
     EXPECT_TRUE(variant->gpu_timeline.granularity == TimelineGranularity::per_stage);
@@ -219,6 +220,21 @@ void should_find_a_job_compared_with_itself_in_full_agreement() {
       measure_pair({"first", exp_job}, {"second", exp_job}, fixture.stream_index_to_stream);
   EXPECT_TRUE(paired_measurement.output_agreement.max_absolute_difference == 0.0);
   EXPECT_TRUE(paired_measurement.candidate.variant_name == "second");
+}
+
+void should_compare_jobs_with_different_output_shapes_when_opted_in() {
+  PairFixture fixture;
+  const LoggingJobFactory square_job("square", fixture.job_stream, false, fixture.build_log, 64);
+  const LoggingJobFactory wide_job("wide", fixture.job_stream, false, fixture.build_log, 128);
+  const PairedMeasurement paired_measurement = measure_pair(
+      {"square", square_job}, {"wide", wide_job}, fixture.stream_index_to_stream,
+      PairOptions{{}, ComparisonKind::different_work});
+  EXPECT_TRUE(paired_measurement.comparison_kind == ComparisonKind::different_work);
+  EXPECT_TRUE(std::isnan(paired_measurement.output_agreement.max_absolute_difference));
+  EXPECT_TRUE(paired_measurement.baseline_rounds.job_wall_microseconds.size() == PAIRED_ROUND_COUNT);
+  EXPECT_TRUE(paired_measurement.candidate_rounds.job_wall_microseconds.size() == PAIRED_ROUND_COUNT);
+  EXPECT_TRUE(!paired_measurement.baseline.gpu_timeline.nodes.empty());
+  EXPECT_TRUE(!paired_measurement.candidate.gpu_timeline.nodes.empty());
 }
 
 // --- negative ---
@@ -247,6 +263,7 @@ int main() {
       TEST_CASE(should_tell_an_observer_as_each_phase_begins),
       TEST_CASE(should_time_both_variants_per_stage_when_asked),
       TEST_CASE(should_find_a_job_compared_with_itself_in_full_agreement),
+      TEST_CASE(should_compare_jobs_with_different_output_shapes_when_opted_in),
       TEST_CASE(should_refuse_jobs_with_different_output_shapes_before_timing_anything),
   });
 }

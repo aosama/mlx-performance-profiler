@@ -155,23 +155,24 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
 // Variant names become file names (<base>_<name>.html), so an empty name, a
 // '/', or two equal names would write files that collide or go astray.
 void require_comparable_variants(const mlx_perf_variant* baseline,
-                                 const mlx_perf_variant* candidate) {
+                                 const mlx_perf_variant* candidate,
+                                 const char* entry_point_name) {
   if (baseline == nullptr || candidate == nullptr) {
-    throw std::invalid_argument("mlx_perf_compare_to_report: null variant");
+    throw std::invalid_argument(std::string(entry_point_name) + ": null variant");
   }
   for (const mlx_perf_variant* compared_variant : {baseline, candidate}) {
     require_arguments(compared_variant->build_graph, {compared_variant->variant_name},
-                      "mlx_perf_compare_to_report");
+                      entry_point_name);
     const std::string variant_name = compared_variant->variant_name;
     if (variant_name.empty() || variant_name.find('/') != std::string::npos) {
-      throw std::invalid_argument("mlx_perf_compare_to_report: variant name \"" +
+      throw std::invalid_argument(std::string(entry_point_name) + ": variant name \"" +
                                   variant_name + "\" must be non-empty without '/'");
     }
   }
   // Case-insensitive: on macOS's default file system "Stock" and "stock" name
   // the same files, and one variant's report would overwrite the other's.
   if (are_equal_ignoring_case(baseline->variant_name, candidate->variant_name)) {
-    throw std::invalid_argument("mlx_perf_compare_to_report: both variants are named \"" +
+    throw std::invalid_argument(std::string(entry_point_name) + ": both variants are named \"" +
                                 std::string(baseline->variant_name) + "\" (ignoring case)");
   }
 }
@@ -208,10 +209,15 @@ void fill_comparison_summary(const PairedMeasurement& paired_measurement,
 
 void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant* candidate,
                        const char* report_title, const char* output_directory,
-                       const char* report_file_base, mlx_perf_comparison_summary* summary) {
-  require_comparable_variants(baseline, candidate);
-  require_strings({report_title, output_directory, report_file_base},
-                  "mlx_perf_compare_to_report");
+                       const char* report_file_base, const mlx_perf_compare_options* options,
+                       mlx_perf_comparison_summary* summary, const char* entry_point_name) {
+  require_comparable_variants(baseline, candidate, entry_point_name);
+  require_strings({report_title, output_directory, report_file_base}, entry_point_name);
+  const mlx_perf_compare_options parsed_options = read_c_options(options, entry_point_name);
+  PairOptions pair_options;
+  pair_options.comparison_kind = parsed_options.allow_different_outputs != 0
+      ? ComparisonKind::different_work
+      : ComparisonKind::same_work;
   const CallbackGraphFactory baseline_factory(baseline->build_graph, baseline->builder_payload);
   const CallbackGraphFactory candidate_factory(candidate->build_graph,
                                                candidate->builder_payload);
@@ -222,7 +228,8 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
   discover_streams(candidate_discovery, stream_index_to_stream);
   PairedMeasurement paired_measurement =
       measure_pair({baseline->variant_name, baseline_factory},
-                   {candidate->variant_name, candidate_factory}, stream_index_to_stream);
+                   {candidate->variant_name, candidate_factory}, stream_index_to_stream,
+                   pair_options);
   prepend_build_passes(baseline_discovery, paired_measurement.baseline);
   prepend_build_passes(candidate_discovery, paired_measurement.candidate);
   if (!write_report_bundle({report_title, output_directory, report_file_base},
@@ -272,7 +279,21 @@ extern "C" int mlx_perf_compare_to_report(
   clear_last_c_api_error();
   try {
     compare_to_report(baseline, candidate, report_title, output_directory, report_file_base,
-                      summary);
+                      nullptr, summary, "mlx_perf_compare_to_report");
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_compare_to_report_with_options(
+    const mlx_perf_variant* baseline, const mlx_perf_variant* candidate,
+    const char* report_title, const char* output_directory, const char* report_file_base,
+    const mlx_perf_compare_options* options, mlx_perf_comparison_summary* summary) {
+  clear_last_c_api_error();
+  try {
+    compare_to_report(baseline, candidate, report_title, output_directory, report_file_base,
+                      options, summary, "mlx_perf_compare_to_report_with_options");
     return 0;
   } catch (...) {
     return record_failure_in_flight();

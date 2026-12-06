@@ -45,6 +45,14 @@ void require_strings(std::initializer_list<const char*> required_strings, const 
   }
 }
 
+void require_c_options_size(std::size_t struct_size, std::size_t maximum_struct_size,
+                            const char* entry_point_name) {
+  if (struct_size < sizeof(std::size_t) || struct_size > maximum_struct_size) {
+    throw std::invalid_argument(std::string(entry_point_name) +
+                                ": invalid options struct_size");
+  }
+}
+
 void fill_metric_comparison(const PairedComparison& paired_comparison,
                             mlx_perf_metric_comparison& metric_comparison) {
   metric_comparison.baseline_median_us = paired_comparison.baseline.median;

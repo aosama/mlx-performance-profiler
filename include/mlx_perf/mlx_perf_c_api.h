@@ -24,6 +24,7 @@
  */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "mlx/c/vector.h"
@@ -125,6 +126,19 @@ typedef struct mlx_perf_comparison_summary {
   double max_absolute_output_difference;
 } mlx_perf_comparison_summary;
 
+/* Options for mlx_perf_compare_to_report_with_options. Always zero-initialize
+ * and set `struct_size = sizeof(mlx_perf_compare_options)` so newer library
+ * releases can append fields without breaking compiled callers. */
+typedef struct mlx_perf_compare_options {
+  size_t struct_size;
+  /* Non-zero skips the output count, shape and dtype guard so two jobs that
+   * deliberately do different amounts of work can be compared. Both jobs still
+   * evaluate all of their outputs; the report labels the verdict as a cost
+   * difference, `output_agreement` is null in JSON, and
+   * `summary->max_absolute_output_difference` is NaN. */
+  int allow_different_outputs;
+} mlx_perf_compare_options;
+
 /* Measures two implementations of one job with their passes interleaved
  * (order flipped every round) and writes `<report_file_base>.html` (the
  * comparison, opening with its verdict), `<report_file_base>.json` (the
@@ -137,6 +151,16 @@ int mlx_perf_compare_to_report(const mlx_perf_variant* baseline,
                                const char* output_directory,
                                const char* report_file_base,
                                mlx_perf_comparison_summary* summary);
+
+/* Same as mlx_perf_compare_to_report, with explicit options (`options` may be
+ * NULL for the defaults). */
+int mlx_perf_compare_to_report_with_options(const mlx_perf_variant* baseline,
+                                            const mlx_perf_variant* candidate,
+                                            const char* report_title,
+                                            const char* output_directory,
+                                            const char* report_file_base,
+                                            const mlx_perf_compare_options* options,
+                                            mlx_perf_comparison_summary* summary);
 
 /* One step of a procedure: returns 0 on success. Any other value ends the
  * comparison, writing nothing, with "procedure <name>: run returned <n>"
