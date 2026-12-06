@@ -24,6 +24,21 @@ int mlx_perf_profile_to_report(mlx_perf_build_graph_fn build_graph,
 
 Measures the job `build_graph` builds and writes `<output_directory>/<report_file_base>.html` (the report), `.json` (the [measurement file](../measurement-file.md)) and `.dot`. `variant_name` names the run inside the report and the JSON. `report_title` is the report's heading. `summary` may be `NULL`. Calls `build_graph` 11 times. Guide: [Profiling a job](../profiling-a-job.md).
 
+### mlx_perf_profile_to_report_with_options
+
+```c
+int mlx_perf_profile_to_report_with_options(mlx_perf_build_graph_fn build_graph,
+                                            void* builder_payload,
+                                            const char* variant_name,
+                                            const char* report_title,
+                                            const char* output_directory,
+                                            const char* report_file_base,
+                                            const mlx_perf_profile_options* options,
+                                            mlx_perf_job_summary* summary);
+```
+
+Same as `mlx_perf_profile_to_report`, with explicit options (`options` may be `NULL` for the defaults). Set `options->struct_size = sizeof(mlx_perf_profile_options)` to pass custom-kernel work declarations or a lookup callback for roofline attribution.
+
 ### mlx_perf_profile_to_measurements
 
 ```c
@@ -37,6 +52,20 @@ int mlx_perf_profile_to_measurements(mlx_perf_build_graph_fn build_graph,
 
 The same measurement, writing only `<output_directory>/<measurements_file_base>.json`: no HTML or DOT. `summary` may be `NULL`. Guide: [Measuring from code](../measuring-from-code.md).
 
+### mlx_perf_profile_to_measurements_with_options
+
+```c
+int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_graph,
+                                                  void* builder_payload,
+                                                  const char* variant_name,
+                                                  const char* output_directory,
+                                                  const char* measurements_file_base,
+                                                  const mlx_perf_profile_options* options,
+                                                  mlx_perf_job_summary* summary);
+```
+
+Same as `mlx_perf_profile_to_measurements`, with explicit options (`options` may be `NULL` for the defaults).
+
 ### mlx_perf_compare_to_report
 
 ```c
@@ -49,6 +78,20 @@ int mlx_perf_compare_to_report(const mlx_perf_variant* baseline,
 ```
 
 Measures two implementations of one job with their runs interleaved (12 rounds, order flipped every round) and writes `<report_file_base>.html` (the comparison, opening with its verdict), `<report_file_base>.json` (the [comparison record](../measurement-file.md#the-comparison-record-kind-comparison)) and, per variant, `<report_file_base>_<variant_name>.html` and `.json`. Fails, writing nothing, when the two jobs' outputs differ in count, shape or dtype, or the variant names are unusable. `summary` may be `NULL`. Guide: [Comparing two implementations](../comparing-implementations.md).
+
+### mlx_perf_profile_to_measurements_with_options
+
+```c
+int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_graph,
+                                                  void* builder_payload,
+                                                  const char* variant_name,
+                                                  const char* output_directory,
+                                                  const char* measurements_file_base,
+                                                  const mlx_perf_profile_options* options,
+                                                  mlx_perf_job_summary* summary);
+```
+
+Same as `mlx_perf_profile_to_measurements`, with explicit options (`options` may be `NULL` for the defaults).
 
 ### mlx_perf_compare_to_report_with_options
 
@@ -177,16 +220,63 @@ typedef struct mlx_perf_variant {
 
 One implementation in a comparison. `variant_name` becomes part of file names: non-empty, no `/`, and different from the other variant's ignoring case.
 
+### mlx_perf_kernel_work_declaration
+
+```c
+typedef struct mlx_perf_kernel_work_declaration {
+  const char* kernel_name;
+  int has_bytes_read;
+  uint64_t bytes_read;
+  int has_bytes_written;
+  uint64_t bytes_written;
+  int has_arithmetic_operations;
+  double arithmetic_operations;
+} mlx_perf_kernel_work_declaration;
+```
+
+Caller-declared bytes and arithmetic for one custom kernel (`CustomKernel`). `kernel_name` matches either MLX's full captured `kernel_name` or the author's bare kernel name after `"custom_kernel_"`. Each `has_*` flag decides whether that field overrides the profiler's inferred value.
+
+### mlx_perf_kernel_work_fn
+
+```c
+typedef int (*mlx_perf_kernel_work_fn)(
+    const char* kernel_name,
+    const int* output_shape,
+    size_t output_ndim,
+    mlx_perf_kernel_work_declaration* declaration_out,
+    void* callback_payload);
+```
+
+Optional callback invoked per `CustomKernel` node during roofline attribution. Return non-zero after populating `declaration_out` to override the node's work; return `0` to fall back to static declarations or inferred work.
+
+### mlx_perf_profile_options
+
+```c
+typedef struct mlx_perf_profile_options {
+  size_t struct_size;
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
+} mlx_perf_profile_options;
+```
+
+Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`.
+
 ### mlx_perf_compare_options
 
 ```c
 typedef struct mlx_perf_compare_options {
   size_t struct_size;
   int allow_different_outputs;
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
 } mlx_perf_compare_options;
 ```
 
-Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared.
+Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations and callback apply to both variants.
 
 ### mlx_perf_metric_comparison
 

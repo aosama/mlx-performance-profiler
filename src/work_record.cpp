@@ -64,7 +64,7 @@ JsonValue build_machine_ceilings_record(const MachineCeilings& machine_ceilings)
 }
 
 JsonValue build_work_record(const NodeWork& unit_work, const WorkJudgement& work_judgement) {
-  if (unit_work.bytes_read + unit_work.bytes_written == 0) {
+  if (!has_recorded_work(unit_work)) {
     return JsonValue();
   }
   Object work_record;
@@ -72,6 +72,7 @@ JsonValue build_work_record(const NodeWork& unit_work, const WorkJudgement& work
   work_record["bytes_written"] = json_number(static_cast<double>(unit_work.bytes_written));
   work_record["arithmetic_operations"] =
       number_or_null(unit_work.is_arithmetic_counted, unit_work.arithmetic_operations);
+  work_record["work_source"] = json_text(std::string(work_source_name(unit_work.work_source)));
   add_gathered_experts(unit_work, work_record);
   add_judgement(work_judgement, work_record);
   return JsonValue(std::move(work_record));

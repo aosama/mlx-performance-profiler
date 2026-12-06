@@ -77,6 +77,7 @@ td.number { text-align: right; font-variant-numeric: tabular-nums; }
 .limit-data { background: var(--need-data); }
 .limit-arithmetic { background: var(--need-arithmetic); }
 .limit-neither { background: var(--slice-scheduling); }
+.work-source { color: var(--muted); font-weight: 500; }
 td.underfills-gpu, .underfills-gpu { color: var(--slice-scheduling); font-weight: 600; }
 .class-badge { border-radius: 3px; padding: 1px 6px; font-size: 11px; color: #fff; }
 .gantt-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }

@@ -156,9 +156,10 @@ Data and arithmetic (`data_and_arithmetic`, also on every stage record, where it
 
 | Field | Meaning |
 |---|---|
-| `bytes_read` | every distinct input at its stored size (a broadcast counts its source, quantized weights as packed); a gathered multiply counts only the experts its indices used |
-| `bytes_written` | every output |
-| `arithmetic_operations` | two per multiply-add, for the matrix-multiply family and fused attention; `null` for operations whose arithmetic is not counted |
+| `bytes_read` | every distinct input at its stored size (a broadcast counts its source, quantized weights as packed); a gathered multiply counts only the experts its indices used, and a custom kernel may override it via caller-declared work |
+| `bytes_written` | every output (or caller-declared override for a custom kernel) |
+| `arithmetic_operations` | two per multiply-add, for the matrix-multiply family and fused attention (or caller-declared for a custom kernel); `null` for operations whose arithmetic is not counted |
+| `work_source` | `"inferred"` when derived by the profiler from MLX's graph, or `"caller_declared"` when overridden for a custom kernel |
 | `gathered_experts_total`, `gathered_experts_used` | for `GatherQMM` and `GatherMM`: the experts, and the distinct ones the indices named. `used` is `null` when the indices could not be read, and `bytes_read` then counts every expert |
 | `data_movement_at_ceiling_us`, `arithmetic_at_ceiling_us` | the bytes at the reading ceiling, and the arithmetic at the arithmetic ceiling; `null` without ceilings (or counted arithmetic) |
 | `data_movement_share`, `arithmetic_share` | each of those over `compute_us`; `null` without a GPU window. Above 1 when a kernel beat the calibration |

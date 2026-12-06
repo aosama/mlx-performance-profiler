@@ -56,6 +56,7 @@ void should_write_a_judged_unit_with_every_figure() {
   EXPECT_NEAR(field_of(work_record, "data_movement_at_ceiling_us").as_number(), 4.0, 1e-9);
   EXPECT_NEAR(field_of(work_record, "arithmetic_share").as_number(), 0.5, 1e-9);
   EXPECT_TRUE(field_of(work_record, "limited_by").as_string() == "data_movement");
+  EXPECT_TRUE(field_of(work_record, "work_source").as_string() == "inferred");
 }
 
 void should_write_the_measured_ceilings() {

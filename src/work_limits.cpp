@@ -35,8 +35,7 @@ WorkLimit name_the_limit(const WorkJudgement& work_judgement) {
 WorkJudgement judge_work(const NodeWork& unit_work, const MachineCeilings& machine_ceilings,
                          double gpu_compute_microseconds, bool is_compute_gpu_measured) {
   WorkJudgement work_judgement;
-  const bool has_work = unit_work.bytes_read + unit_work.bytes_written > 0;
-  if (!machine_ceilings.is_measured || !has_work) {
+  if (!machine_ceilings.is_measured || !has_recorded_work(unit_work)) {
     return work_judgement;
   }
   price_work_at_ceilings(unit_work, machine_ceilings, work_judgement);

@@ -849,9 +849,17 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
-              "limited_by"
+              "limited_by",
+              "work_source"
             ],
             "properties": {
+              "work_source": {
+                "enum": [
+                  "inferred",
+                  "caller_declared"
+                ],
+                "description": "Whether the unit's bytes and arithmetic were inferred by the profiler or declared by the caller for a custom kernel."
+              },
               "bytes_read": {
                 "type": "integer",
                 "description": "Every distinct input at its stored size (a broadcast counts its source); a gathered multiply counts only the experts its indices used."
@@ -1116,9 +1124,17 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
-              "limited_by"
+              "limited_by",
+              "work_source"
             ],
             "properties": {
+              "work_source": {
+                "enum": [
+                  "inferred",
+                  "caller_declared"
+                ],
+                "description": "Whether the unit's bytes and arithmetic were inferred by the profiler or declared by the caller for a custom kernel."
+              },
               "bytes_read": {
                 "type": "integer",
                 "description": "Every distinct input at its stored size (a broadcast counts its source); a gathered multiply counts only the experts its indices used."

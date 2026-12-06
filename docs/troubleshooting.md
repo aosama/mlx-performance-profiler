@@ -58,6 +58,16 @@ The two names differ only in case, or not at all. Their files would overwrite ea
 
 An options struct passed to a `*_with_options` entry point had `struct_size` smaller than `sizeof(size_t)` or larger than the library's struct. Zero-initialize the struct and set `options.struct_size = sizeof(options)`.
 
+### A custom-kernel work declaration is invalid
+
+> error: `<entry point>: null kernel_work_declarations`
+
+> error: `<entry point>: empty kernel_name in work declaration`
+
+> error: `custom kernel work declaration: arithmetic_operations must be finite and non-negative`
+
+When passing custom-kernel work declarations in `mlx_perf_profile_options` or `mlx_perf_compare_options`, provide a non-null array when `kernel_work_declaration_count > 0`, a non-empty `kernel_name` on every table entry, and a finite non-negative `arithmetic_operations` whenever `has_arithmetic_operations` is non-zero.
+
 ### The two implementations do not produce the same outputs
 
 > error: `output <index> differs: baseline <shape and dtype>, candidate <shape and dtype>`

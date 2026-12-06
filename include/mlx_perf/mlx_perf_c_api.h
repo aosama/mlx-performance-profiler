@@ -53,6 +53,43 @@ typedef struct mlx_perf_job_summary {
   int stream_count;
 } mlx_perf_job_summary;
 
+/* Caller-declared data movement and arithmetic for one custom kernel (#65).
+ * `kernel_name` matches either MLX's full captured kernel name or the author's
+ * bare kernel name after "custom_kernel_". Each `has_*` flag selects whether
+ * that field overrides MLX's inferred value (0 leaves it inferred). */
+typedef struct mlx_perf_kernel_work_declaration {
+  const char* kernel_name;
+  int has_bytes_read;
+  uint64_t bytes_read;
+  int has_bytes_written;
+  uint64_t bytes_written;
+  int has_arithmetic_operations;
+  double arithmetic_operations;
+} mlx_perf_kernel_work_declaration;
+
+/* Optional callback invoked for each CustomKernel node during roofline
+ * attribution. Return non-zero after filling `declaration_out` to override
+ * the node's work; return 0 to fall back to static declarations or inferred
+ * work. */
+typedef int (*mlx_perf_kernel_work_fn)(
+    const char* kernel_name,
+    const int* output_shape,
+    size_t output_ndim,
+    mlx_perf_kernel_work_declaration* declaration_out,
+    void* callback_payload);
+
+/* Options for mlx_perf_profile_to_report_with_options and
+ * mlx_perf_profile_to_measurements_with_options. Always zero-initialize and
+ * set `struct_size = sizeof(mlx_perf_profile_options)` so newer library
+ * releases can append fields without breaking compiled callers. */
+typedef struct mlx_perf_profile_options {
+  size_t struct_size;
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
+} mlx_perf_profile_options;
+
 /* Measures the job and writes its HTML report and its measurement file
  * (`<report_file_base>.json`). `summary` may be NULL. */
 int mlx_perf_profile_to_report(mlx_perf_build_graph_fn build_graph,
@@ -63,6 +100,17 @@ int mlx_perf_profile_to_report(mlx_perf_build_graph_fn build_graph,
                                const char* report_file_base,
                                mlx_perf_job_summary* summary);
 
+/* Same as mlx_perf_profile_to_report, with explicit options (`options` may be
+ * NULL for the defaults). */
+int mlx_perf_profile_to_report_with_options(mlx_perf_build_graph_fn build_graph,
+                                            void* builder_payload,
+                                            const char* variant_name,
+                                            const char* report_title,
+                                            const char* output_directory,
+                                            const char* report_file_base,
+                                            const mlx_perf_profile_options* options,
+                                            mlx_perf_job_summary* summary);
+
 /* Measures the job and writes only its measurement file,
  * `<output_directory>/<measurements_file_base>.json`: no DOT, SVG or HTML.
  * `summary` may be NULL. */
@@ -72,6 +120,16 @@ int mlx_perf_profile_to_measurements(mlx_perf_build_graph_fn build_graph,
                                      const char* output_directory,
                                      const char* measurements_file_base,
                                      mlx_perf_job_summary* summary);
+
+/* Same as mlx_perf_profile_to_measurements, with explicit options (`options`
+ * may be NULL for the defaults). */
+int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_graph,
+                                                  void* builder_payload,
+                                                  const char* variant_name,
+                                                  const char* output_directory,
+                                                  const char* measurements_file_base,
+                                                  const mlx_perf_profile_options* options,
+                                                  mlx_perf_job_summary* summary);
 
 /* One implementation to compare: a name for the reports (also part of its
  * file names, so it must be non-empty, contain no '/', and differ from the
@@ -137,6 +195,11 @@ typedef struct mlx_perf_compare_options {
    * difference, `output_agreement` is null in JSON, and
    * `summary->max_absolute_output_difference` is NaN. */
   int allow_different_outputs;
+  /* Optional custom-kernel work declarations applied to both variants (#65). */
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
 } mlx_perf_compare_options;
 
 /* Measures two implementations of one job with their passes interleaved

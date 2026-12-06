@@ -85,11 +85,81 @@ void require_arguments(mlx_perf_build_graph_fn build_graph,
   require_strings(required_strings, entry_point_name);
 }
 
+struct CKernelWorkCallbackBridge {
+  mlx_perf_kernel_work_fn callback = nullptr;
+  void* payload = nullptr;
+};
+
+KernelWorkDeclaration convert_c_work_declaration(
+    const mlx_perf_kernel_work_declaration& c_declaration,
+    bool requires_name,
+    const char* entry_point_name) {
+  KernelWorkDeclaration declaration;
+  if (c_declaration.kernel_name != nullptr) {
+    declaration.kernel_name = c_declaration.kernel_name;
+  }
+  if (requires_name && declaration.kernel_name.empty()) {
+    throw std::invalid_argument(std::string(entry_point_name) +
+                                ": empty kernel_name in work declaration");
+  }
+  declaration.has_bytes_read = c_declaration.has_bytes_read != 0;
+  declaration.bytes_read = c_declaration.bytes_read;
+  declaration.has_bytes_written = c_declaration.has_bytes_written != 0;
+  declaration.bytes_written = c_declaration.bytes_written;
+  declaration.has_arithmetic_operations = c_declaration.has_arithmetic_operations != 0;
+  declaration.arithmetic_operations = c_declaration.arithmetic_operations;
+  validate_kernel_work_declaration(declaration);
+  return declaration;
+}
+
+bool invoke_c_kernel_work_callback(const GraphNode& graph_node,
+                                   KernelWorkDeclaration& declaration_out,
+                                   void* bridge_payload) {
+  const auto* bridge = static_cast<const CKernelWorkCallbackBridge*>(bridge_payload);
+  mlx_perf_kernel_work_declaration c_declaration{};
+  const int* shape_data =
+      graph_node.shape_dimensions.empty() ? nullptr : graph_node.shape_dimensions.data();
+  const int provided = bridge->callback(graph_node.kernel_name.c_str(), shape_data,
+                                        graph_node.shape_dimensions.size(),
+                                        &c_declaration, bridge->payload);
+  if (provided == 0) {
+    return false;
+  }
+  declaration_out = convert_c_work_declaration(c_declaration, false, "kernel_work_callback");
+  return true;
+}
+
+CustomKernelWorkTable build_custom_kernel_work_table(
+    const mlx_perf_kernel_work_declaration* declarations,
+    std::size_t declaration_count,
+    mlx_perf_kernel_work_fn callback,
+    void* callback_payload,
+    CKernelWorkCallbackBridge& callback_bridge,
+    const char* entry_point_name) {
+  CustomKernelWorkTable work_table;
+  if (declaration_count > 0 && declarations == nullptr) {
+    throw std::invalid_argument(std::string(entry_point_name) +
+                                ": null kernel_work_declarations");
+  }
+  for (std::size_t declaration_index = 0; declaration_index < declaration_count;
+       ++declaration_index) {
+    work_table.declarations.push_back(
+        convert_c_work_declaration(declarations[declaration_index], true, entry_point_name));
+  }
+  if (callback != nullptr) {
+    callback_bridge = {callback, callback_payload};
+    work_table.lookup_callback = invoke_c_kernel_work_callback;
+    work_table.callback_payload = &callback_bridge;
+  }
+  return work_table;
+}
+
 // Both entry points measure the same way. The stream-discovery build is
 // timed like every other build and reported first, so a caller sees all
 // eleven calls into its callback.
 VariantMeasurement measure_callback_job(mlx_perf_build_graph_fn build_graph,
-                                        void* builder_payload, const char* variant_name) {
+                                        void* builder_payload, const char* variant_name,
+                                        const TimelineOptions& timeline_options) {
   const CallbackGraphFactory graph_factory(build_graph, builder_payload);
   TimedGraphFactory discovery_factory(graph_factory);
   discovery_factory.begin_pass("stream_discovery");
@@ -97,7 +167,8 @@ VariantMeasurement measure_callback_job(mlx_perf_build_graph_fn build_graph,
   const auto stream_index_to_stream =
       collect_streams(capture_graph(discovery_factory.build_fresh_graph()));
   VariantMeasurement variant_measurement =
-      measure_variant(variant_name, graph_factory, stream_index_to_stream);
+      measure_variant(variant_name, graph_factory, stream_index_to_stream, nullptr,
+                      timeline_options);
   variant_measurement.graph_build_passes.insert(
       variant_measurement.graph_build_passes.begin(),
       discovery_factory.build_passes().begin(), discovery_factory.build_passes().end());
@@ -115,12 +186,20 @@ void write_measurements_or_throw(const VariantMeasurement& variant_measurement,
 void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payload,
                        const char* variant_name, const char* report_title,
                        const char* output_directory, const char* report_file_base,
-                       mlx_perf_job_summary* summary) {
+                       const mlx_perf_profile_options* options,
+                       mlx_perf_job_summary* summary, const char* entry_point_name) {
   require_arguments(build_graph,
                     {variant_name, report_title, output_directory, report_file_base},
-                    "mlx_perf_profile_to_report");
+                    entry_point_name);
+  const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
+  CKernelWorkCallbackBridge callback_bridge;
+  TimelineOptions timeline_options;
+  timeline_options.custom_kernel_work = build_custom_kernel_work_table(
+      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
+      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
+      callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement =
-      measure_callback_job(build_graph, builder_payload, variant_name);
+      measure_callback_job(build_graph, builder_payload, variant_name, timeline_options);
   const ReportInputs report_inputs{
       report_title, variant_measurement.timeline_graph,
       variant_measurement.gpu_timeline, variant_measurement.serial_telemetry,
@@ -141,11 +220,19 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
 void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_payload,
                              const char* variant_name, const char* output_directory,
                              const char* measurements_file_base,
-                             mlx_perf_job_summary* summary) {
+                             const mlx_perf_profile_options* options,
+                             mlx_perf_job_summary* summary, const char* entry_point_name) {
   require_arguments(build_graph, {variant_name, output_directory, measurements_file_base},
-                    "mlx_perf_profile_to_measurements");
+                    entry_point_name);
+  const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
+  CKernelWorkCallbackBridge callback_bridge;
+  TimelineOptions timeline_options;
+  timeline_options.custom_kernel_work = build_custom_kernel_work_table(
+      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
+      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
+      callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement =
-      measure_callback_job(build_graph, builder_payload, variant_name);
+      measure_callback_job(build_graph, builder_payload, variant_name, timeline_options);
   write_measurements_or_throw(variant_measurement, output_directory, measurements_file_base);
   if (summary != nullptr) {
     fill_summary(variant_measurement, *summary);
@@ -214,10 +301,15 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
   require_comparable_variants(baseline, candidate, entry_point_name);
   require_strings({report_title, output_directory, report_file_base}, entry_point_name);
   const mlx_perf_compare_options parsed_options = read_c_options(options, entry_point_name);
+  CKernelWorkCallbackBridge callback_bridge;
   PairOptions pair_options;
   pair_options.comparison_kind = parsed_options.allow_different_outputs != 0
       ? ComparisonKind::different_work
       : ComparisonKind::same_work;
+  pair_options.timeline_options.custom_kernel_work = build_custom_kernel_work_table(
+      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
+      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
+      callback_bridge, entry_point_name);
   const CallbackGraphFactory baseline_factory(baseline->build_graph, baseline->builder_payload);
   const CallbackGraphFactory candidate_factory(candidate->build_graph,
                                                candidate->builder_payload);
@@ -251,7 +343,23 @@ extern "C" int mlx_perf_profile_to_report(
   clear_last_c_api_error();
   try {
     profile_to_report(build_graph, builder_payload, variant_name, report_title,
-                      output_directory, report_file_base, summary);
+                      output_directory, report_file_base, nullptr, summary,
+                      "mlx_perf_profile_to_report");
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_profile_to_report_with_options(
+    mlx_perf_build_graph_fn build_graph, void* builder_payload, const char* variant_name,
+    const char* report_title, const char* output_directory, const char* report_file_base,
+    const mlx_perf_profile_options* options, mlx_perf_job_summary* summary) {
+  clear_last_c_api_error();
+  try {
+    profile_to_report(build_graph, builder_payload, variant_name, report_title,
+                      output_directory, report_file_base, options, summary,
+                      "mlx_perf_profile_to_report_with_options");
     return 0;
   } catch (...) {
     return record_failure_in_flight();
@@ -265,7 +373,23 @@ extern "C" int mlx_perf_profile_to_measurements(
   clear_last_c_api_error();
   try {
     profile_to_measurements(build_graph, builder_payload, variant_name, output_directory,
-                            measurements_file_base, summary);
+                            measurements_file_base, nullptr, summary,
+                            "mlx_perf_profile_to_measurements");
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_profile_to_measurements_with_options(
+    mlx_perf_build_graph_fn build_graph, void* builder_payload, const char* variant_name,
+    const char* output_directory, const char* measurements_file_base,
+    const mlx_perf_profile_options* options, mlx_perf_job_summary* summary) {
+  clear_last_c_api_error();
+  try {
+    profile_to_measurements(build_graph, builder_payload, variant_name, output_directory,
+                            measurements_file_base, options, summary,
+                            "mlx_perf_profile_to_measurements_with_options");
     return 0;
   } catch (...) {
     return record_failure_in_flight();

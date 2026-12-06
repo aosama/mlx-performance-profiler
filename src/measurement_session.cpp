@@ -114,8 +114,10 @@ TimelineCapture capture_timeline(
                                final_stage_name)
       : capture_gpu_timeline(timeline_graph, stream_index_to_stream);
   // The pass has evaluated every gathered multiply's indices: narrow each
-  // one's bytes to the experts it used.
+  // one's bytes to the experts it used, then apply any caller-declared custom
+  // kernel work overrides (#65).
   resolve_gathered_experts(timeline_capture.timeline_graph);
+  apply_custom_kernel_work(timeline_capture.timeline_graph, timeline_options.custom_kernel_work);
   return timeline_capture;
 }
 

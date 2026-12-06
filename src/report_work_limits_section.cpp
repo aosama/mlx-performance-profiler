@@ -35,7 +35,7 @@ std::vector<WorkRow> collect_node_rows(const ReportInputs& report_inputs) {
   const GpuTimeline& gpu_timeline = report_inputs.gpu_timeline;
   for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
     const NodeWork node_work = work_of_node(gpu_timeline, position, report_inputs.serial_telemetry);
-    if (node_work.bytes_read + node_work.bytes_written == 0) {
+    if (!has_recorded_work(node_work)) {
       continue;
     }
     const NodeTimeline& node_timeline = gpu_timeline.nodes[position];
@@ -53,7 +53,7 @@ std::vector<WorkRow> collect_stage_rows(const ReportInputs& report_inputs) {
   const GpuTimeline& gpu_timeline = report_inputs.gpu_timeline;
   for (const StageTimeline& stage_task : gpu_timeline.stages) {
     const NodeWork stage_work = work_of_stage(gpu_timeline, stage_task, report_inputs.serial_telemetry);
-    if (stage_work.bytes_read + stage_work.bytes_written == 0) {
+    if (!has_recorded_work(stage_work)) {
       continue;
     }
     const std::size_t member_count = stage_task.node_positions.size();
@@ -117,10 +117,14 @@ std::string render_share_cell(bool has_share, double share) {
 std::string render_work_row(std::size_t row_number, const WorkRow& work_row) {
   const NodeWork& unit_work = work_row.unit_work;
   const WorkJudgement& judgement = work_row.work_judgement;
+  const char* declared_tag =
+      unit_work.work_source == WorkSource::caller_declared
+          ? " <small class=\"work-source\">(declared)</small>"
+          : "";
   std::ostringstream row_html;
   row_html << "<tr>" << render_number_cell(static_cast<double>(row_number), std::to_string(row_number))
            << "<td>" << escape_html_text(work_row.unit_name) << "</td><td>"
-           << escape_html_text(work_row.operation_description) << "</td>"
+           << escape_html_text(work_row.operation_description) << declared_tag << "</td>"
            << (work_row.is_compute_gpu_measured && work_row.gpu_compute_microseconds > 0.0
                    ? render_duration_cell(work_row.gpu_compute_microseconds)
                                                 : "<td class=\"number\" data-sort-value=\"-1\">—</td>")

@@ -6,6 +6,7 @@
 // exposed one call at a time, so paired_measurement can interleave two
 // variants pass by pass.
 
+#include "custom_kernel_work.h"
 #include "gpu_timeline.h"
 #include "graph_build_timer.h"
 #include "graph_factory.h"
@@ -58,11 +59,13 @@ class MeasurementObserver {
                                const std::string& pass_description) = 0;
 };
 
-// How the timeline pass groups work into timed units. `automatic` times
-// stages only when the job names stage cuts and the graph is large enough
-// for per-node instrumentation to dominate (see stage_plan.h).
+// How the timeline pass groups work into timed units and attributes custom
+// kernel work. `automatic` times stages only when the job names stage cuts
+// and the graph is large enough for per-node instrumentation to dominate
+// (see stage_plan.h).
 struct TimelineOptions {
   GranularityChoice granularity_choice = GranularityChoice::automatic;
+  CustomKernelWorkTable custom_kernel_work;
 };
 
 // Seven fresh runs per variant: enough for a median that resists one slow

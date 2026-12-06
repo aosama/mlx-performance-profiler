@@ -85,6 +85,7 @@ endif()
 # Integration: drives real MLX streams on the GPU.
 mlx_perf_add_test(graph_model_test)
 mlx_perf_add_test(node_work_estimate_test)
+mlx_perf_add_test(custom_kernel_work_test)
 mlx_perf_add_test(machine_ceilings_test)
 mlx_perf_add_test(telemetry_test)
 mlx_perf_add_test(wired_memory_sampler_test)
