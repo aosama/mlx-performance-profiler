@@ -53,6 +53,7 @@ std::string render_verdict_section(const std::string& baseline_name,
                                    const PairComparisons& pair_comparisons,
                                    const OutputAgreement& output_agreement,
                                    const VariantRounds* baseline_rounds = nullptr,
-                                   const VariantRounds* candidate_rounds = nullptr);
+                                   const VariantRounds* candidate_rounds = nullptr,
+                                   ComparisonKind comparison_kind = ComparisonKind::same_work);
 
 } // namespace mlx_perf

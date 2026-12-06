@@ -35,6 +35,11 @@ enum class WorkLimit {
 // something other than the limit, which is the more useful thing to say.
 inline constexpr double LIMITING_SHARE_THRESHOLD = 0.5;
 
+// Achieved read bandwidth exceeding the measured unified-memory reading
+// ceiling by more than 10% indicates inputs stayed resident in GPU L2 or
+// system-level cache across rounds (#66).
+inline constexpr double ON_CHIP_RESIDENCY_SHARE_THRESHOLD = 1.10;
+
 struct WorkJudgement {
   bool has_data_movement_time = false;
   double data_movement_microseconds = 0.0;
@@ -45,6 +50,9 @@ struct WorkJudgement {
   bool has_shares = false;
   double data_movement_share = 0.0;
   double arithmetic_share = 0.0;
+  // True when bytes_read / compute exceeds ON_CHIP_RESIDENCY_SHARE_THRESHOLD
+  // times the measured reading ceiling.
+  bool is_likely_on_chip_resident = false;
   WorkLimit limited_by = WorkLimit::not_judged;
 };
 

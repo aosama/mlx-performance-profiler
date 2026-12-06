@@ -107,9 +107,12 @@ add_library(mlx_perf STATIC
     src/graph_model.cpp
     src/node_work.cpp
     src/node_work_estimate.cpp
+    src/custom_kernel_work.cpp
+    src/cold_memory_sweep.cpp
     src/machine_ceilings.cpp
     src/work_limits.cpp
     src/timed_unit_work.cpp
+    src/operation_totals.cpp
     src/work_record.cpp
     src/graph_build_timer.cpp
     src/telemetry.cpp
@@ -132,6 +135,7 @@ add_library(mlx_perf STATIC
     src/procedure_report_files.cpp
     src/kernel_launch_summary.cpp
     src/gpu_timeline.cpp
+    src/mixed_stream_overlap.cpp
     src/timeline_dependencies.cpp
     src/timed_units.cpp
     src/stage_plan.cpp
@@ -145,6 +149,7 @@ add_library(mlx_perf STATIC
     src/report_assets.cpp
     src/report_components.cpp
     src/report_summary_section.cpp
+    src/report_operation_totals_section.cpp
     src/report_task_table_section.cpp
     src/report_work_limits_section.cpp
     src/report_stage_table_section.cpp
@@ -159,6 +164,9 @@ add_library(mlx_perf STATIC
     src/output_agreement.cpp
     src/measurement_session.cpp
     src/paired_measurement.cpp
+    src/sweep_measurement.cpp
+    src/sweep_record.cpp
+    src/report_sweep_page.cpp
     src/measurement_document.cpp
     src/measurement_file.cpp
     src/json_value.cpp
@@ -166,8 +174,10 @@ add_library(mlx_perf STATIC
     src/console_output.cpp
     src/mlx_c_interop.cpp
     src/c_api_support.cpp
+    src/c_api_graph_bridge.cpp
     src/mlx_perf_c_api.cpp
     src/mlx_perf_c_api_procedures.cpp
+    src/mlx_perf_c_api_sweeps.cpp
     src/mlx_perf_c_api_wired_memory.cpp)
 add_library(mlx_perf::mlx_perf ALIAS mlx_perf)
 # Consumers see the C API alone, installed or built from source.

@@ -468,6 +468,53 @@ void should_keep_the_c_struct_sizes_the_rust_mirror_expects() {
   EXPECT_TRUE(sizeof(mlx_perf_variant) == 24);
 }
 
+void should_compare_jobs_with_different_output_shapes_when_options_allow_it() {
+  ApiFixture wide_streams;
+  ApiFixture narrow_streams;
+  mlx_perf_variant wide_variant{"wide", build_two_stream_graph, &wide_streams.payload};
+  mlx_perf_variant narrow_variant{"narrow", build_single_node_graph, &narrow_streams.payload};
+  mlx_perf_compare_options options{};
+  options.struct_size = sizeof(mlx_perf_compare_options);
+  options.allow_different_outputs = 1;
+  mlx_perf_comparison_summary summary{};
+  const int status = mlx_perf_compare_to_report_with_options(
+      &wide_variant, &narrow_variant, "Different work", ".", "c_api_different_work",
+      &options, &summary);
+  EXPECT_TRUE(status == 0);
+  EXPECT_TRUE(std::isnan(summary.max_absolute_output_difference));
+  EXPECT_TRUE(summary.job_wall.round_count == 12);
+  const mlx_perf::JsonValue record = mlx_perf::parse_json_file("c_api_different_work.json");
+  EXPECT_TRUE(record.at("comparison_kind").as_string() == "different_work");
+  EXPECT_TRUE(record.at("output_agreement").is_null());
+}
+
+void should_reject_invalid_compare_options_struct_size_and_accept_older_prefix() {
+  CompareFixture fixture;
+  mlx_perf_compare_options bad_zero{};
+  bad_zero.struct_size = 0;
+  EXPECT_TRUE(mlx_perf_compare_to_report_with_options(
+      &fixture.sin_variant, &fixture.cos_variant, "t", ".", "bad_opts", &bad_zero, nullptr) != 0);
+  EXPECT_TRUE(std::string(mlx_perf_last_error()).find("invalid options struct_size") !=
+              std::string::npos);
+  mlx_perf_compare_options bad_large{};
+  bad_large.struct_size = sizeof(mlx_perf_compare_options) + 8;
+  EXPECT_TRUE(mlx_perf_compare_to_report_with_options(
+      &fixture.sin_variant, &fixture.cos_variant, "t", ".", "bad_opts", &bad_large, nullptr) != 0);
+  EXPECT_TRUE(std::string(mlx_perf_last_error()).find("invalid options struct_size") !=
+              std::string::npos);
+  // A prefix holding only struct_size behaves as default (same_work, refuses different outputs).
+  ApiFixture wide_streams;
+  ApiFixture narrow_streams;
+  mlx_perf_variant wide_variant{"wide", build_two_stream_graph, &wide_streams.payload};
+  mlx_perf_variant narrow_variant{"narrow", build_single_node_graph, &narrow_streams.payload};
+  mlx_perf_compare_options prefix_only{};
+  prefix_only.struct_size = sizeof(size_t);
+  prefix_only.allow_different_outputs = 1;  // outside struct_size prefix: must be ignored
+  EXPECT_TRUE(mlx_perf_compare_to_report_with_options(
+      &wide_variant, &narrow_variant, "t", ".", "prefix_opts", &prefix_only, nullptr) != 0);
+  EXPECT_TRUE(std::string(mlx_perf_last_error()).find("output 0 differs") != std::string::npos);
+}
+
 void should_reject_a_null_mlx_c_vector() {
   bool has_thrown = false;
   try {
@@ -505,6 +552,8 @@ int main() {
       TEST_CASE(should_refuse_a_comparison_with_a_null_callback_or_title),
       TEST_CASE(should_report_an_unwritable_comparison_directory),
       TEST_CASE(should_keep_the_c_struct_sizes_the_rust_mirror_expects),
+      TEST_CASE(should_compare_jobs_with_different_output_shapes_when_options_allow_it),
+      TEST_CASE(should_reject_invalid_compare_options_struct_size_and_accept_older_prefix),
       TEST_CASE(should_reject_a_null_mlx_c_vector),
   });
 }

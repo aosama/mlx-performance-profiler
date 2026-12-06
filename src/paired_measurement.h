@@ -52,6 +52,16 @@ struct VariantRounds {
   std::vector<RunMemoryFigures> memory_figures;
 };
 
+// Whether the two compared jobs compute the same outputs (default: count,
+// shape and dtype must match) or deliberately do different amounts of work
+// (skip the agreement guard and label the report as a cost difference).
+enum class ComparisonKind { same_work, different_work };
+
+struct PairOptions {
+  TimelineOptions timeline_options = {};
+  ComparisonKind comparison_kind = ComparisonKind::same_work;
+};
+
 // Each variant's VariantMeasurement holds one per-node timeline for the
 // picture (DAG, Gantt, task table), measured after the rounds; the verdict
 // never reads it. Move-only, as VariantMeasurement is.
@@ -61,6 +71,7 @@ struct PairedMeasurement {
   VariantRounds baseline_rounds;
   VariantRounds candidate_rounds;
   OutputAgreement output_agreement;
+  ComparisonKind comparison_kind = ComparisonKind::same_work;
 };
 
 // The three questions a comparison answers, each against its own spread.
@@ -75,15 +86,16 @@ struct PairComparisons {
   PairedComparison system_wired_at_end;
 };
 
-// `stream_index_to_stream` must hold every stream either job uses. Throws
-// std::invalid_argument when the two jobs' outputs differ in count, shape
-// or dtype (see output_agreement), before any timed pass runs.
-// `measurement_observer`, when given, is told as each phase begins, under
-// the label "<baseline> vs <candidate>".
+// `stream_index_to_stream` must hold every stream either job uses. When
+// `comparison_kind` is `same_work` (the default), throws std::invalid_argument
+// when the two jobs' outputs differ in count, shape or dtype (see
+// output_agreement), before any timed pass runs. `measurement_observer`, when
+// given, is told as each phase begins, under the label
+// "<baseline> vs <candidate>".
 PairedMeasurement measure_pair(
     const ComparedJob& baseline_job, const ComparedJob& candidate_job,
     const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
-    const TimelineOptions& timeline_options = {},
+    const PairOptions& pair_options = {},
     MeasurementObserver* measurement_observer = nullptr);
 
 PairComparisons compare_pair(const PairedMeasurement& paired_measurement);

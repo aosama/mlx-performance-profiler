@@ -11,6 +11,7 @@
     "mlx_perf_version",
     "mlx_version",
     "nodes",
+    "operation_totals",
     "schema_version",
     "stages",
     "streams",
@@ -62,6 +63,7 @@
         "job_wall_us",
         "machine_ceilings",
         "measured_gpu_execution_us",
+        "mixed_stream_overlap",
         "peak_memory_bytes",
         "stream_count",
         "sum_of_stages_us",
@@ -391,7 +393,7 @@
             "object",
             "null"
           ],
-          "description": "This machine's ceilings, measured once per process with MLX's own kernels, which every timed unit's work is judged against. Null when they could not be measured (the GPU gave no execution window).",
+          "description": "This machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels, which every timed unit's work is judged against. Null when they could not be measured (the GPU gave no execution window).",
           "required": [
             "arithmetic_dtype",
             "arithmetic_operations_per_second",
@@ -413,6 +415,72 @@
                 "bfloat16"
               ],
               "description": "The type of the faster calibration multiply."
+            },
+            "calibration_spread": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The spread of the two calibrations bracketing the passes; null when both brackets did not measure both metrics, so the ratios are always finite and at least 1.0.",
+              "required": [
+                "arithmetic_after_operations_per_second",
+                "arithmetic_before_operations_per_second",
+                "arithmetic_spread_ratio",
+                "memory_after_bytes_per_second",
+                "memory_before_bytes_per_second",
+                "memory_spread_ratio",
+                "was_busy"
+              ],
+              "properties": {
+                "memory_before_bytes_per_second": {
+                  "type": "number"
+                },
+                "memory_after_bytes_per_second": {
+                  "type": "number"
+                },
+                "arithmetic_before_operations_per_second": {
+                  "type": "number"
+                },
+                "arithmetic_after_operations_per_second": {
+                  "type": "number"
+                },
+                "memory_spread_ratio": {
+                  "type": "number"
+                },
+                "arithmetic_spread_ratio": {
+                  "type": "number"
+                },
+                "was_busy": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "mixed_stream_overlap": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "CPU/GPU overlap and critical-path stall summary for mixed CPU+GPU graphs (#68); null when the graph does not use both a CPU stream and a GPU stream.",
+          "required": [
+            "cpu_stream_busy_us",
+            "gpu_busy_us",
+            "gpu_stalled_on_cpu_us",
+            "overlapped_cpu_gpu_us"
+          ],
+          "properties": {
+            "gpu_busy_us": {
+              "type": "number"
+            },
+            "cpu_stream_busy_us": {
+              "type": "number"
+            },
+            "overlapped_cpu_gpu_us": {
+              "type": "number"
+            },
+            "gpu_stalled_on_cpu_us": {
+              "type": "number"
             }
           }
         }
@@ -477,6 +545,7 @@
           "classification",
           "completed_us",
           "compute_us",
+          "critical_path_gpu_stall_us",
           "cross_stream_input_positions",
           "data_and_arithmetic",
           "dtype",
@@ -494,6 +563,7 @@
           "memory_added_bytes",
           "op_name",
           "output_bytes",
+          "overlapped_with_gpu_us",
           "position",
           "previous_on_stream_position",
           "result_latency_us",
@@ -544,6 +614,20 @@
           "output_bytes": {
             "type": "integer",
             "description": "Bytes the node's output occupies."
+          },
+          "overlapped_with_gpu_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Portion of this CPU-stream node's active duration during which the GPU was executing; null for GPU nodes or non-mixed/per-stage runs."
+          },
+          "critical_path_gpu_stall_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Portion of this CPU-stream node's active duration during which the GPU sat idle waiting on this node's output; null for GPU nodes or non-mixed/per-stage runs."
           },
           "input_positions": {
             "type": "array",
@@ -810,9 +894,18 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
-              "limited_by"
+              "likely_on_chip_resident",
+              "limited_by",
+              "work_source"
             ],
             "properties": {
+              "work_source": {
+                "enum": [
+                  "inferred",
+                  "caller_declared"
+                ],
+                "description": "Whether the unit's bytes and arithmetic were inferred by the profiler or declared by the caller for a custom kernel."
+              },
               "bytes_read": {
                 "type": "integer",
                 "description": "Every distinct input at its stored size (a broadcast counts its source); a gathered multiply counts only the experts its indices used."
@@ -869,6 +962,13 @@
                   "null"
                 ],
                 "description": "arithmetic_at_ceiling_us over compute_us; null without a GPU window or counted arithmetic."
+              },
+              "likely_on_chip_resident": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True when achieved read bandwidth exceeded the measured reading ceiling by more than 10%, indicating GPU L2 or system-level cache hits; null without a GPU window."
               },
               "limited_by": {
                 "type": [
@@ -1077,9 +1177,18 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
-              "limited_by"
+              "likely_on_chip_resident",
+              "limited_by",
+              "work_source"
             ],
             "properties": {
+              "work_source": {
+                "enum": [
+                  "inferred",
+                  "caller_declared"
+                ],
+                "description": "Whether the unit's bytes and arithmetic were inferred by the profiler or declared by the caller for a custom kernel."
+              },
               "bytes_read": {
                 "type": "integer",
                 "description": "Every distinct input at its stored size (a broadcast counts its source); a gathered multiply counts only the experts its indices used."
@@ -1137,6 +1246,13 @@
                 ],
                 "description": "arithmetic_at_ceiling_us over compute_us; null without a GPU window or counted arithmetic."
               },
+              "likely_on_chip_resident": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True when achieved read bandwidth exceeded the measured reading ceiling by more than 10%, indicating GPU L2 or system-level cache hits; null without a GPU window."
+              },
               "limited_by": {
                 "type": [
                   "string",
@@ -1155,6 +1271,108 @@
         }
       },
       "description": "Empty in a per_node run."
+    },
+    "operation_totals": {
+      "type": "array",
+      "description": "Executed nodes aggregated by (op_name, kernel_name, output_shape, output_dtype), sorted descending by cost (#69).",
+      "items": {
+        "type": "object",
+        "required": [
+          "arithmetic_share",
+          "data_movement_share",
+          "kernel_name",
+          "limited_by",
+          "node_count",
+          "op_name",
+          "output_dtype",
+          "output_shape",
+          "share_of_gpu_execution",
+          "total_arithmetic_ops",
+          "total_bytes_read",
+          "total_bytes_written",
+          "total_compute_us",
+          "total_serial_duration_us"
+        ],
+        "properties": {
+          "op_name": {
+            "type": "string"
+          },
+          "kernel_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_shape": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "output_dtype": {
+            "type": "string"
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "total_compute_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Sum of GPU-measured compute_us across matching nodes; null in per_stage runs."
+          },
+          "share_of_gpu_execution": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "total_compute_us over job.measured_gpu_execution_us; null in per_stage runs or when measured GPU execution is 0."
+          },
+          "total_serial_duration_us": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_bytes_read": {
+            "type": "integer"
+          },
+          "total_bytes_written": {
+            "type": "integer"
+          },
+          "total_arithmetic_ops": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "data_movement_share": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arithmetic_share": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "limited_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "data_movement",
+              "arithmetic",
+              "neither",
+              null
+            ]
+          }
+        }
+      }
     }
   }
 }

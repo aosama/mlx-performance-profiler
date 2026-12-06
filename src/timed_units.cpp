@@ -20,6 +20,9 @@ std::string stage_caption(const StageTimeline& stage_timeline) {
 std::vector<TimedUnit> collect_node_units(const GpuTimeline& gpu_timeline) {
   std::vector<TimedUnit> timed_units;
   for (const NodeTimeline& node_timeline : gpu_timeline.nodes) {
+    if (node_timeline.node == nullptr) {
+      continue;
+    }
     timed_units.push_back({node_timeline.node->stream_index, 1,
                            node_caption(node_timeline), &node_timeline.timestamps,
                            &node_timeline.breakdown,

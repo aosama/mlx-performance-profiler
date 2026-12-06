@@ -102,7 +102,11 @@ std::string render_metric_row(const char* metric_name, const PairedComparison& p
   return row_html.str();
 }
 
-std::string describe_output_agreement(const OutputAgreement& output_agreement) {
+std::string describe_output_agreement(const OutputAgreement& output_agreement,
+                                      ComparisonKind comparison_kind) {
+  if (comparison_kind == ComparisonKind::different_work) {
+    return "Output agreement was not checked: the two jobs compute different outputs.";
+  }
   const std::string same_kind = "Both variants produce " +
                                 std::to_string(output_agreement.output_count) +
                                 " output(s) of the same shapes and dtypes";
@@ -190,6 +194,15 @@ std::string render_memory_table(const std::string& baseline_name, const std::str
                                       &pair_comparisons.system_wired_at_end});
 }
 
+std::string render_different_work_note(ComparisonKind comparison_kind) {
+  if (comparison_kind != ComparisonKind::different_work) {
+    return "";
+  }
+  return "<p class=\"note different-work\">These two jobs compute different outputs (different"
+         " amounts of work). Read the verdict below as a cost difference between them, not as"
+         " two equivalent implementations of the same result.</p>";
+}
+
 } // namespace
 
 std::string render_verdict_section(const std::string& baseline_name,
@@ -197,9 +210,11 @@ std::string render_verdict_section(const std::string& baseline_name,
                                    const PairComparisons& pair_comparisons,
                                    const OutputAgreement& output_agreement,
                                    const VariantRounds* baseline_rounds,
-                                   const VariantRounds* candidate_rounds) {
+                                   const VariantRounds* candidate_rounds,
+                                   ComparisonKind comparison_kind) {
   std::ostringstream section_html;
-  section_html << "<p class=\"verdict " << verdict_css_class(pair_comparisons.job_wall.verdict)
+  section_html << render_different_work_note(comparison_kind)
+               << "<p class=\"verdict " << verdict_css_class(pair_comparisons.job_wall.verdict)
                << "\">" << escape_html_text(describe_verdict(baseline_name, candidate_name,
                                                              pair_comparisons.job_wall))
                << "</p>" << render_pressure_note(baseline_name, candidate_name, baseline_rounds, candidate_rounds)
@@ -219,7 +234,7 @@ std::string render_verdict_section(const std::string& baseline_name,
                << " starting to its last one ending: it includes GPU gaps while the host is"
                << " still encoding, and its end is an upper bound by the same small amount for"
                << " both variants. Every sample is in the comparison's JSON file. "
-               << escape_html_text(describe_output_agreement(output_agreement)) << "</p>"
+               << escape_html_text(describe_output_agreement(output_agreement, comparison_kind)) << "</p>"
                << render_memory_table(baseline_name, candidate_name, pair_comparisons);
   return section_html.str();
 }

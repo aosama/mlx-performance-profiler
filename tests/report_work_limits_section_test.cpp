@@ -26,7 +26,36 @@ void give_the_producer_work(report_fixture::SyntheticRun& synthetic_run) {
   synthetic_run.timeline_graph.nodes[0].work.bytes_read = 80'000;
 }
 
-const MachineCeilings ROUND_CEILINGS{true, 1e9, 1e12, "bfloat16"};
+const MachineCeilings ROUND_CEILINGS{true, 1e9, 1e12, "bfloat16", {}};
+
+// A measured machine whose two bracketing calibrations moved both ceilings
+// enough to matter.
+MachineCeilings busy_spread_ceilings() {
+  MachineCeilings machine_ceilings = ROUND_CEILINGS;
+  machine_ceilings.calibration_spread.is_recorded = true;
+  machine_ceilings.calibration_spread.memory_before_bytes_per_second = 196e9;
+  machine_ceilings.calibration_spread.memory_after_bytes_per_second = 242e9;
+  machine_ceilings.calibration_spread.arithmetic_before_operations_per_second = 18.3e12;
+  machine_ceilings.calibration_spread.arithmetic_after_operations_per_second = 25.4e12;
+  machine_ceilings.calibration_spread.memory_spread_ratio = 242.0 / 196.0;
+  machine_ceilings.calibration_spread.arithmetic_spread_ratio = 25.4 / 18.3;
+  machine_ceilings.calibration_spread.was_busy = true;
+  return machine_ceilings;
+}
+
+// A measured machine whose calibrations barely moved.
+MachineCeilings quiet_spread_ceilings() {
+  MachineCeilings machine_ceilings = ROUND_CEILINGS;
+  machine_ceilings.calibration_spread.is_recorded = true;
+  machine_ceilings.calibration_spread.memory_before_bytes_per_second = 240e9;
+  machine_ceilings.calibration_spread.memory_after_bytes_per_second = 241e9;
+  machine_ceilings.calibration_spread.arithmetic_before_operations_per_second = 25.0e12;
+  machine_ceilings.calibration_spread.arithmetic_after_operations_per_second = 25.2e12;
+  machine_ceilings.calibration_spread.memory_spread_ratio = 241.0 / 240.0;
+  machine_ceilings.calibration_spread.arithmetic_spread_ratio = 25.2 / 25.0;
+  machine_ceilings.calibration_spread.was_busy = false;
+  return machine_ceilings;
+}
 
 // --- positive ---
 
@@ -81,14 +110,49 @@ void should_show_a_share_above_one_hundred_percent_with_a_capped_bar() {
   EXPECT_TRUE(contains(section_html, "limit-badge limit-arithmetic"));
 }
 
+void should_show_the_busy_note_when_the_machine_was_busy_during_calibration() {
+  report_fixture::SyntheticRun synthetic_run;
+  report_fixture::populate_two_stream_run(synthetic_run);
+  give_the_producer_work(synthetic_run);
+  const std::string section_html = render_with(synthetic_run, busy_spread_ceilings());
+  EXPECT_TRUE(contains(section_html, "note calibration-busy"));
+  EXPECT_TRUE(contains(section_html, "The machine was busy during calibration"));
+  EXPECT_TRUE(contains(section_html, "1.23×"));
+  EXPECT_TRUE(contains(section_html, "18.3 TFLOP/s"));
+  EXPECT_TRUE(contains(section_html, "25.4 TFLOP/s"));
+  EXPECT_TRUE(contains(section_html, "1.39×"));
+  EXPECT_TRUE(contains(section_html, "may still read high"));
+}
+
+void should_not_show_the_busy_note_when_the_spread_is_quiet() {
+  report_fixture::SyntheticRun synthetic_run;
+  report_fixture::populate_two_stream_run(synthetic_run);
+  give_the_producer_work(synthetic_run);
+  const std::string section_html = render_with(synthetic_run, quiet_spread_ceilings());
+  EXPECT_TRUE(!contains(section_html, "note calibration-busy"));
+}
+
+void should_not_show_the_busy_note_when_the_spread_is_unbracketed() {
+  report_fixture::SyntheticRun synthetic_run;
+  report_fixture::populate_two_stream_run(synthetic_run);
+  give_the_producer_work(synthetic_run);
+  MachineCeilings machine_ceilings = ROUND_CEILINGS;
+  machine_ceilings.calibration_spread.is_recorded = false;
+  const std::string section_html = render_with(synthetic_run, machine_ceilings);
+  EXPECT_TRUE(!contains(section_html, "note calibration-busy"));
+}
+
 // --- negative ---
 
 void should_say_so_when_the_ceilings_were_not_measured() {
   report_fixture::SyntheticRun synthetic_run;
   report_fixture::populate_two_stream_run(synthetic_run);
   give_the_producer_work(synthetic_run);
-  const std::string section_html = render_with(synthetic_run, MachineCeilings{});
+  MachineCeilings unmeasured_with_busy = busy_spread_ceilings();
+  unmeasured_with_busy.is_measured = false;
+  const std::string section_html = render_with(synthetic_run, unmeasured_with_busy);
   EXPECT_TRUE(contains(section_html, "were not measured"));
+  EXPECT_TRUE(!contains(section_html, "note calibration-busy"));
   EXPECT_TRUE(!contains(section_html, "<table"));
 }
 
@@ -132,6 +196,9 @@ int main() {
       TEST_CASE(should_say_not_counted_for_arithmetic_it_does_not_count),
       TEST_CASE(should_mark_neither_when_the_gpu_was_not_kept_busy),
       TEST_CASE(should_show_a_share_above_one_hundred_percent_with_a_capped_bar),
+      TEST_CASE(should_show_the_busy_note_when_the_machine_was_busy_during_calibration),
+      TEST_CASE(should_not_show_the_busy_note_when_the_spread_is_quiet),
+      TEST_CASE(should_not_show_the_busy_note_when_the_spread_is_unbracketed),
       TEST_CASE(should_say_so_when_the_ceilings_were_not_measured),
       TEST_CASE(should_show_no_gpu_time_for_a_unit_without_a_gpu_window),
       TEST_CASE(should_show_no_gpu_time_for_a_zero_length_window),

@@ -32,6 +32,7 @@ class TimedGraphFactory final : public GraphFactory {
   void begin_pass(const std::string& pass_name);
 
   std::vector<mlx::core::array> build_fresh_graph() const override;
+  std::vector<mlx::core::array> build_fresh_graph_for_round(int round_index) const override;
   StagedGraph build_fresh_staged_graph() const override;
 
   // Passes in the order they began; a pass with no calls is kept, empty.

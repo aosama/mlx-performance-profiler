@@ -35,7 +35,7 @@ std::vector<WorkRow> collect_node_rows(const ReportInputs& report_inputs) {
   const GpuTimeline& gpu_timeline = report_inputs.gpu_timeline;
   for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
     const NodeWork node_work = work_of_node(gpu_timeline, position, report_inputs.serial_telemetry);
-    if (node_work.bytes_read + node_work.bytes_written == 0) {
+    if (!has_recorded_work(node_work)) {
       continue;
     }
     const NodeTimeline& node_timeline = gpu_timeline.nodes[position];
@@ -53,7 +53,7 @@ std::vector<WorkRow> collect_stage_rows(const ReportInputs& report_inputs) {
   const GpuTimeline& gpu_timeline = report_inputs.gpu_timeline;
   for (const StageTimeline& stage_task : gpu_timeline.stages) {
     const NodeWork stage_work = work_of_stage(gpu_timeline, stage_task, report_inputs.serial_telemetry);
-    if (stage_work.bytes_read + stage_work.bytes_written == 0) {
+    if (!has_recorded_work(stage_work)) {
       continue;
     }
     const std::size_t member_count = stage_task.node_positions.size();
@@ -72,6 +72,12 @@ std::string format_share(double share) {
   char formatted_share[24];
   std::snprintf(formatted_share, sizeof(formatted_share), "%.0f%%", share * 100.0);
   return formatted_share;
+}
+
+std::string format_spread_ratio(double spread_ratio) {
+  char formatted_ratio[24];
+  std::snprintf(formatted_ratio, sizeof(formatted_ratio), "%.2f×", spread_ratio);
+  return formatted_ratio;
 }
 
 // Two bars, data movement over arithmetic, each the share of the unit's GPU
@@ -111,10 +117,14 @@ std::string render_share_cell(bool has_share, double share) {
 std::string render_work_row(std::size_t row_number, const WorkRow& work_row) {
   const NodeWork& unit_work = work_row.unit_work;
   const WorkJudgement& judgement = work_row.work_judgement;
+  const char* declared_tag =
+      unit_work.work_source == WorkSource::caller_declared
+          ? " <small class=\"work-source\">(declared)</small>"
+          : "";
   std::ostringstream row_html;
   row_html << "<tr>" << render_number_cell(static_cast<double>(row_number), std::to_string(row_number))
            << "<td>" << escape_html_text(work_row.unit_name) << "</td><td>"
-           << escape_html_text(work_row.operation_description) << "</td>"
+           << escape_html_text(work_row.operation_description) << declared_tag << "</td>"
            << (work_row.is_compute_gpu_measured && work_row.gpu_compute_microseconds > 0.0
                    ? render_duration_cell(work_row.gpu_compute_microseconds)
                                                 : "<td class=\"number\" data-sort-value=\"-1\">—</td>")
@@ -127,7 +137,11 @@ std::string render_work_row(std::size_t row_number, const WorkRow& work_row) {
            << render_share_cell(judgement.has_shares, judgement.data_movement_share)
            << render_share_cell(judgement.has_shares && judgement.has_arithmetic_time, judgement.arithmetic_share)
            << "<td>" << (judgement.has_shares ? render_need_bars(judgement) : "") << "</td><td>"
-           << render_limit_badge(judgement.limited_by) << "</td></tr>";
+           << render_limit_badge(judgement.limited_by)
+           << (judgement.is_likely_on_chip_resident
+                   ? " <span class=\"on-chip-resident\">⚠ on-chip cache</span>"
+                   : "")
+           << "</td></tr>";
   return row_html.str();
 }
 
@@ -185,6 +199,46 @@ std::string render_section_introduction() {
          " share above 100% means the kernel beat the calibration kernel.</p>";
 }
 
+// The two calibrations bracketing the passes moved the ceilings enough to
+// matter, so a reader should trust the shares less: they may read high.
+std::string render_calibration_busy_note(const MachineCeilings& machine_ceilings) {
+  const CalibrationSpread& spread = machine_ceilings.calibration_spread;
+  if (!spread.is_recorded || !spread.was_busy) {
+    return "";
+  }
+  std::ostringstream note_html;
+  note_html << "<p class=\"note calibration-busy\">⚠ The machine was busy during calibration."
+            << " The reading ceiling moved from " << format_bytes_per_second(spread.memory_before_bytes_per_second)
+            << " to " << format_bytes_per_second(spread.memory_after_bytes_per_second)
+            << " (" << format_spread_ratio(spread.memory_spread_ratio) << ") and the arithmetic ceiling from "
+            << format_operations_per_second(spread.arithmetic_before_operations_per_second)
+            << " to " << format_operations_per_second(spread.arithmetic_after_operations_per_second)
+            << " (" << format_spread_ratio(spread.arithmetic_spread_ratio) << ")."
+            << " The faster of the two calibrations was kept, but because the machine was busy,"
+            << " the shares below may still read high.</p>";
+  return note_html.str();
+}
+
+std::string render_on_chip_residency_note(const std::vector<WorkRow>& work_rows) {
+  int resident_count = 0;
+  for (const WorkRow& work_row : work_rows) {
+    resident_count += work_row.work_judgement.is_likely_on_chip_resident ? 1 : 0;
+  }
+  if (resident_count == 0) {
+    return "";
+  }
+  const std::string memory_name = gpu_vocabulary::MEMORY_NAME;
+  std::ostringstream note_html;
+  note_html << "<p class=\"note on-chip-residency\">⚠ " << resident_count
+            << (resident_count == 1 ? " operation read" : " operations read")
+            << " faster than this machine's " << memory_name
+            << " reading ceiling (by more than 10%),"
+            << " indicating inputs stayed in on-chip cache across rounds."
+            << " Enable cold-memory mode (or rotate weight buffers per round) to measure "
+            << memory_name << " timings.</p>";
+  return note_html.str();
+}
+
 } // namespace
 
 std::string render_work_limits_section(const ReportInputs& report_inputs) {
@@ -199,7 +253,9 @@ std::string render_work_limits_section(const ReportInputs& report_inputs) {
                  << " execution window), so no unit is judged.</p></section>";
     return section_html.str();
   }
-  section_html << render_ceiling_cards(report_inputs.machine_ceilings, work_rows)
+  section_html << render_calibration_busy_note(report_inputs.machine_ceilings)
+               << render_on_chip_residency_note(work_rows)
+               << render_ceiling_cards(report_inputs.machine_ceilings, work_rows)
                << "<div class=\"table-wrap\"><table class=\"sortable\">" << render_header_row() << "<tbody>";
   for (std::size_t row_index = 0; row_index < work_rows.size(); ++row_index) {
     section_html << render_work_row(row_index + 1, work_rows[row_index]);

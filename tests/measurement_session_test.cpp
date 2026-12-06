@@ -78,8 +78,16 @@ void should_measure_all_passes_with_an_ordered_job_wall_range() {
   EXPECT_TRUE(variant_measurement.gpu_timeline.nodes.size() == primitive_count);
   EXPECT_TRUE(variant_measurement.serial_telemetry.attributed_nodes.size() ==
               primitive_count);
-  // The machine's ceilings travel with every measurement.
+  // The machine's ceilings bracket the passes and record the spread.
   EXPECT_TRUE(variant_measurement.machine_ceilings.is_measured);
+  const CalibrationSpread& spread = variant_measurement.machine_ceilings.calibration_spread;
+  EXPECT_TRUE(spread.is_recorded);
+  EXPECT_TRUE(spread.memory_before_bytes_per_second > 0.0);
+  EXPECT_TRUE(spread.memory_after_bytes_per_second > 0.0);
+  EXPECT_TRUE(spread.arithmetic_before_operations_per_second > 0.0);
+  EXPECT_TRUE(spread.arithmetic_after_operations_per_second > 0.0);
+  EXPECT_TRUE(spread.memory_spread_ratio >= 1.0);
+  EXPECT_TRUE(spread.arithmetic_spread_ratio >= 1.0);
 }
 
 void should_keep_every_job_wall_sample_and_time_every_graph_build() {

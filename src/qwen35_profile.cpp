@@ -134,7 +134,7 @@ bool profile_decode_step(const Qwen35Weights& weights, const Qwen35TextConfig& c
       mlx_perf::collect_streams(mlx_perf::capture_graph(eager_factory.build_fresh_graph()));
   const auto paired_measurement = mlx_perf::measure_pair(
       {"eager", eager_factory}, {"compiled", compiled_factory}, stream_index_to_stream,
-      profile_options.timeline_options);
+      mlx_perf::PairOptions{profile_options.timeline_options});
   print_variant_summary(paired_measurement.baseline);
   print_variant_summary(paired_measurement.candidate);
   std::printf("\n");

@@ -36,21 +36,37 @@ The directory does not exist, is not writable, or the disk is full. The library 
 
 ### A comparison variant is missing
 
-> error: `mlx_perf_compare_to_report: null variant`
+> error: `<entry point>: null variant`
 
 `baseline` or `candidate` is `NULL`.
 
 ### A variant name cannot be used as a file name
 
-> error: `mlx_perf_compare_to_report: variant name "<name>" must be non-empty without '/'`
+> error: `<entry point>: variant name "<name>" must be non-empty without '/'`
 
 Variant names become part of file names (`<base>_<name>.html`). Use a short name such as `stock` or `custom_kernel`.
 
 ### Both variants are named the same
 
-> error: `mlx_perf_compare_to_report: both variants are named "<name>" (ignoring case)`
+> error: `<entry point>: both variants are named "<name>" (ignoring case)`
 
 The two names differ only in case, or not at all. Their files would overwrite each other on macOS's case-insensitive file system. Give them distinct names.
+
+### An options struct has an invalid `struct_size`
+
+> error: `<entry point>: invalid options struct_size`
+
+An options struct passed to a `*_with_options` entry point had `struct_size` smaller than `sizeof(size_t)` or larger than the library's struct. Zero-initialize the struct and set `options.struct_size = sizeof(options)`.
+
+### A custom-kernel work declaration is invalid
+
+> error: `<entry point>: null kernel_work_declarations`
+
+> error: `<entry point>: empty kernel_name in work declaration`
+
+> error: `custom kernel work declaration: arithmetic_operations must be finite and non-negative`
+
+When passing custom-kernel work declarations in `mlx_perf_profile_options` or `mlx_perf_compare_options`, provide a non-null array when `kernel_work_declaration_count > 0`, a non-empty `kernel_name` on every table entry, and a finite non-negative `arithmetic_operations` whenever `has_arithmetic_operations` is non-zero.
 
 ### The two implementations do not produce the same outputs
 
@@ -59,6 +75,20 @@ The two names differ only in case, or not at all. Their files would overwrite ea
 > error: `the baseline produces <count> outputs, the candidate <count>`
 
 A comparison measures two ways of computing the same thing, so both must append the same number of outputs, in the same order, with the same shapes and dtypes. Nothing is measured or written. Values may differ: the largest element-wise difference is reported, not judged.
+
+### A scaling sweep request is invalid
+
+> error: `<entry point>: null or empty points`
+
+> error: `<entry point>: round_count must not be negative`
+
+> error: `sweep point name "<name>" must be non-empty without '/'`
+
+> error: `duplicate sweep point name "<name>" (ignoring case)`
+
+> error: `cannot write the sweep report into <directory>`
+
+Supply at least one sweep point with distinct non-empty names containing no `/`, a non-negative `round_count` (`0` defaults to 12), and an existing writable output directory.
 
 ### A procedure step reported a failure
 

@@ -10,7 +10,7 @@ namespace {
 
 using namespace mlx_perf;
 
-const MachineCeilings ROUND_CEILINGS{true, 1e9, 1e12, "bfloat16"};
+const MachineCeilings ROUND_CEILINGS{true, 1e9, 1e12, "bfloat16", {}};
 
 KernelDispatch one_launch() {
   KernelDispatch kernel_dispatch;

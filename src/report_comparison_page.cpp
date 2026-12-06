@@ -2,6 +2,7 @@
 
 #include "graph_view_section.h"
 #include "report_launch_comparison_section.h"
+#include "report_operation_totals_section.h"
 #include "report_assets.h"
 #include "report_gantt_section.h"
 #include "report_components.h"
@@ -300,6 +301,7 @@ std::string build_comparison_document(
   }
   page_html << "<section id=\"compare\"><h2>Job metrics</h2>"
             << render_comparison_metrics(baseline, candidate) << "</section>"
+            << render_comparison_operation_totals_section(baseline, candidate)
             << render_launch_comparison_section(baseline.variant_name, baseline.serial_telemetry,
                                                 candidate.variant_name, candidate.serial_telemetry)
             << "<section id=\"plans\"><h2>Execution graphs side by side</h2><div class=\"variant-grid\">"

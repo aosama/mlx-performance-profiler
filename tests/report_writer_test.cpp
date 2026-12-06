@@ -106,8 +106,12 @@ void should_show_dash_when_serial_pass_has_no_matching_node() {
   SyntheticRun synthetic_run;
   report_fixture::populate_two_stream_run(synthetic_run);
   const std::string document = render_synthetic_document(synthetic_run, "Run");
+  const std::size_t tasks_start = document.find("id=\"tasks\"");
+  const std::size_t tasks_end = document.find("</section>", tasks_start);
+  EXPECT_TRUE(tasks_start != std::string::npos && tasks_end != std::string::npos);
+  const std::string tasks_section = document.substr(tasks_start, tasks_end - tasks_start);
   // Two nodes × (Serial, Mem added, Launches).
-  EXPECT_TRUE(count_occurrences(document, ">—</td>") == 6);
+  EXPECT_TRUE(count_occurrences(tasks_section, ">—</td>") == 6);
 }
 
 void should_flag_a_node_whose_launch_cannot_fill_the_gpu() {

@@ -52,6 +52,7 @@ by the test suite:
 | `job` | job totals, below |
 | `streams` | one record per MLX stream used |
 | `nodes` | one record per executed primitive |
+| `operation_totals` | executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)`, sorted descending by cost |
 | `stages` | one record per stage task; empty when `per_node` |
 
 ## `job`
@@ -70,7 +71,9 @@ by the test suite:
 | `command_buffers.is_lower_bound` | `true` when MLX may have committed buffers the probe never held (stage-timed runs) |
 | `graph_build[]` | per pass (`stream_discovery`, `warm_up`, `job_wall`, `timeline`, `serial`, and `gpu_span` in a comparison): `calls_us`, the time each call spent inside the job's own graph-building code, and `total_us` |
 | `gpu.name`, `gpu.core_count` | the GPU the job ran on, e.g. `"Apple M5 Pro"` with 16 cores; `null` when unknown |
-| `machine_ceilings` | this machine's ceilings, measured once per process with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
+| `machine_ceilings` | this machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
+| `machine_ceilings.calibration_spread` | the two bracketing calibrations: `memory_before_bytes_per_second`, `memory_after_bytes_per_second`, `arithmetic_before_operations_per_second`, `arithmetic_after_operations_per_second` (each ceiling measured before and after the passes), the two `*_spread_ratio` (faster over slower, at least 1) and `was_busy` (either ratio above 1.10, so the machine was busy). `null` when both brackets did not measure both metrics |
+| `mixed_stream_overlap` | for mixed CPU+GPU graphs: `gpu_busy_us` (union of GPU active intervals), `cpu_stream_busy_us` (union of CPU-stream active intervals), `overlapped_cpu_gpu_us` (intersection: hidden CPU latency), and `gpu_stalled_on_cpu_us` (GPU idle gaps waiting directly on a CPU-stream event). `null` when the graph does not use both a CPU stream and a GPU stream |
 
 Graph building happens between the passes' clocks: no other number includes
 it. `job_wall_us` is evaluation only. Add the `job_wall` calls to it to get
@@ -129,6 +132,7 @@ Timing (`null` in a `per_stage` run, where `stages` holds it):
 | `is_compute_gpu_measured` | `true` when `compute_us` comes from the GPU window; `false` for the host-time fallback (CPU streams) |
 | `classification` | the largest slice: `compute`, `wait_on_host`, `wait_on_own_stream`, `wait_on_other_stream` or `gpu_scheduling` |
 | `gpu_idle_before_us` | this node's GPU start minus the GPU end of the previous node on its stream: how long that GPU queue sat idle in between. `null` for the first node on a stream |
+| `overlapped_with_gpu_us`, `critical_path_gpu_stall_us` | for CPU-stream nodes in mixed CPU+GPU `per_node` runs: how much of the node ran concurrently with GPU kernels vs. sat on the critical path leaving the GPU idle waiting on it; `null` for GPU nodes, non-mixed runs, or `per_stage` runs |
 
 Serial pass, from an identical graph where each node is run alone:
 
@@ -155,12 +159,14 @@ Data and arithmetic (`data_and_arithmetic`, also on every stage record, where it
 
 | Field | Meaning |
 |---|---|
-| `bytes_read` | every distinct input at its stored size (a broadcast counts its source, quantized weights as packed); a gathered multiply counts only the experts its indices used |
-| `bytes_written` | every output |
-| `arithmetic_operations` | two per multiply-add, for the matrix-multiply family and fused attention; `null` for operations whose arithmetic is not counted |
+| `bytes_read` | every distinct input at its stored size (a broadcast counts its source, quantized weights as packed); a gathered multiply counts only the experts its indices used, and a custom kernel may override it via caller-declared work |
+| `bytes_written` | every output (or caller-declared override for a custom kernel) |
+| `arithmetic_operations` | two per multiply-add, for the matrix-multiply family and fused attention (or caller-declared for a custom kernel); `null` for operations whose arithmetic is not counted |
+| `work_source` | `"inferred"` when derived by the profiler from MLX's graph, or `"caller_declared"` when overridden for a custom kernel |
 | `gathered_experts_total`, `gathered_experts_used` | for `GatherQMM` and `GatherMM`: the experts, and the distinct ones the indices named. `used` is `null` when the indices could not be read, and `bytes_read` then counts every expert |
 | `data_movement_at_ceiling_us`, `arithmetic_at_ceiling_us` | the bytes at the reading ceiling, and the arithmetic at the arithmetic ceiling; `null` without ceilings (or counted arithmetic) |
 | `data_movement_share`, `arithmetic_share` | each of those over `compute_us`; `null` without a GPU window. Above 1 when a kernel beat the calibration |
+| `likely_on_chip_resident` | `true` when achieved read bandwidth exceeded the measured unified-memory reading ceiling by more than 10% (GPU L2 or system-level cache hits); `null` without a GPU window |
 | `limited_by` | `"data_movement"` or `"arithmetic"` when that share is at least 0.5, else `"neither"`; `null` when the unit was not judged |
 
 The whole object is `null` for a node that moved nothing (a view such as a reshape, which launches no kernel). In a `per_stage` run a node's own shares and `limited_by` are `null`, since it has no GPU window of its own; its stage carries the judgement. [Reading the report](reading-the-report.md#data-movement-or-arithmetic-what-held-a-kernel-back) explains how to read it.
@@ -182,6 +188,10 @@ consecutive stage tasks on a stream). A stage's GPU window runs from its first
 command buffer's start to its last one's end. The README's **Stage
 granularity** section explains what that window includes.
 
+## `operation_totals[]`
+
+Executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)` and sorted descending by cost: `node_count`, `total_compute_us` (matching the sum of GPU-measured nodes; `null` in `per_stage` runs), `share_of_gpu_execution`, `total_serial_duration_us`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops` (`null` when uncounted), and aggregate roofline judgement (`data_movement_share`, `arithmetic_share`, `limited_by`).
+
 ## `streams[]`
 
 `stream_index`, `is_gpu`, `node_count` (nodes on the stream, whichever unit
@@ -197,9 +207,10 @@ each variant's own file, which the record names.
 | Field | Meaning |
 |---|---|
 | `schema_version`, `kind` | `2`, `"comparison"` |
+| `comparison_kind` | `"same_work"` (the default: outputs checked to match) or `"different_work"` (output guard skipped deliberately) |
 | `baseline`, `candidate` | `variant_name`, and `measurement_file`: that variant's measurement file, relative to this one |
 | `metrics.job_wall_us`, `metrics.gpu_span_us`, `metrics.host_submission_us` | one record per metric, below |
-| `output_agreement` | `output_count`, and `max_absolute_difference` between the two variants' outputs (float32) |
+| `output_agreement` | `output_count`, and `max_absolute_difference` between the two variants' outputs (float32); `null` when `comparison_kind` is `"different_work"` |
 | `memory` | memory judged on the same uninstrumented rounds: `metrics.peak_mlx_active_added_bytes`, `metrics.mlx_held_change_bytes`, `metrics.system_wired_at_end_bytes` (metric records in bytes), and per variant `baseline` and `candidate`: `rounds_crossing_wire_limit`, `rounds_with_compression` and `rounds[]`, each [a run's `memory`](#a-runs-memory); `null` for a record written before 0.6 |
 
 Each metric record:
@@ -223,6 +234,17 @@ to its last one's end, summed over streams. It includes GPU gaps while the
 host is still encoding, and its end is bounded by an empty marker buffer
 (an upper bound by the marker's small scheduling gap, the same for both
 variants). The order of the two variants flips every round.
+
+## The scaling sweep record (`"kind": "sweep"`)
+
+Written as `<base>.json` beside an N-way interleaved scaling sweep report (`mlx_perf_measure_sweep_to_report`).
+
+| Field | Meaning |
+|---|---|
+| `schema_version`, `kind` | `2`, `"sweep"` |
+| `round_count` | number of rotated interleaved rounds run per metric |
+| `machine_ceilings` | one shared before/after bracketing calibration for the whole sweep |
+| `points[]` | one record per point in caller order: `point_name`, `job_wall_us`, `gpu_span_us`, `host_submission_us` (each with `median`, `min`, `max`, quartiles, `samples`), `executed_node_count`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops`, aggregate `data_movement_share`, `arithmetic_share`, `limited_by`, `vs_baseline` (`delta_*`, `ratio_*` against `points[0]`), and `vs_previous` (marginal `delta_*`, `ratio_*` against the previous point; `null` for `points[0]`) |
 
 ## The procedure comparison record (`"kind": "procedure_comparison"`)
 

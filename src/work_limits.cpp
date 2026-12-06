@@ -35,8 +35,7 @@ WorkLimit name_the_limit(const WorkJudgement& work_judgement) {
 WorkJudgement judge_work(const NodeWork& unit_work, const MachineCeilings& machine_ceilings,
                          double gpu_compute_microseconds, bool is_compute_gpu_measured) {
   WorkJudgement work_judgement;
-  const bool has_work = unit_work.bytes_read + unit_work.bytes_written > 0;
-  if (!machine_ceilings.is_measured || !has_work) {
+  if (!machine_ceilings.is_measured || !has_recorded_work(unit_work)) {
     return work_judgement;
   }
   price_work_at_ceilings(unit_work, machine_ceilings, work_judgement);
@@ -48,6 +47,12 @@ WorkJudgement judge_work(const NodeWork& unit_work, const MachineCeilings& machi
       work_judgement.data_movement_microseconds / gpu_compute_microseconds;
   work_judgement.arithmetic_share = work_judgement.has_arithmetic_time
       ? work_judgement.arithmetic_microseconds / gpu_compute_microseconds : 0.0;
+  if (unit_work.bytes_read > 0) {
+    const double read_only_microseconds = static_cast<double>(unit_work.bytes_read) /
+        machine_ceilings.memory_read_bytes_per_second * MICROSECONDS_PER_SECOND;
+    work_judgement.is_likely_on_chip_resident =
+        (read_only_microseconds / gpu_compute_microseconds) > ON_CHIP_RESIDENCY_SHARE_THRESHOLD;
+  }
   work_judgement.limited_by = name_the_limit(work_judgement);
   return work_judgement;
 }

@@ -7,6 +7,7 @@
   "required": [
     "baseline",
     "candidate",
+    "comparison_kind",
     "kind",
     "metrics",
     "output_agreement",
@@ -18,6 +19,13 @@
     },
     "kind": {
       "const": "comparison"
+    },
+    "comparison_kind": {
+      "enum": [
+        "same_work",
+        "different_work"
+      ],
+      "description": "Whether the two jobs compute the same outputs (same_work, the default) or deliberately do different amounts of work (different_work, skipping the output guard)."
     },
     "baseline": {
       "type": "object",
@@ -515,7 +523,10 @@
       }
     },
     "output_agreement": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "required": [
         "max_absolute_difference",
         "output_count"
@@ -531,7 +542,8 @@
           ],
           "description": "Largest element-wise difference between the variants' outputs, as float32; null when not finite."
         }
-      }
+      },
+      "description": "Output agreement between the two variants; null when comparison_kind is different_work."
     },
     "memory": {
       "type": [

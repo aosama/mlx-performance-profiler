@@ -6,8 +6,13 @@
 // the judgement and the reports are tested without a GPU.
 
 #include <cstdint>
+#include <string_view>
 
 namespace mlx_perf {
+
+// Whether a node's work counts were inferred by the profiler from MLX's
+// graph or explicitly declared by the caller for a custom kernel (#65).
+enum class WorkSource { inferred, caller_declared };
 
 struct NodeWork {
   // Every distinct input at its stored size, and every output. Counted as
@@ -30,7 +35,17 @@ struct NodeWork {
   int gathered_experts_used = 0;
   std::uint64_t gathered_weight_bytes_all_experts = 0;
   std::uintptr_t gathered_index_array_id = 0;
+  WorkSource work_source = WorkSource::inferred;
 };
+
+// "inferred" or "caller_declared".
+std::string_view work_source_name(WorkSource work_source);
+
+// True when a node or stage moved bytes or has positive counted arithmetic.
+inline bool has_recorded_work(const NodeWork& node_work) {
+  return (node_work.bytes_read + node_work.bytes_written > 0) ||
+         (node_work.is_arithmetic_counted && node_work.arithmetic_operations > 0.0);
+}
 
 // Adds `addend` into `total`: a stage's work is its members' work. The
 // arithmetic total holds the members that counted theirs and is counted when

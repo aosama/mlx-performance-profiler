@@ -147,6 +147,18 @@ void should_leave_memory_out_for_rounds_without_it() {
   EXPECT_TRUE(!contains(section_html, "memory-pressure"));
 }
 
+void should_label_a_different_work_comparison_at_the_top_of_the_verdict() {
+  PairedMeasurement paired_measurement;
+  report_fixture::populate_pair(paired_measurement);
+  const std::string section_html = render_verdict_section(
+      "full_vocab", "subset_vocab", compare_pair(paired_measurement),
+      paired_measurement.output_agreement, nullptr, nullptr, ComparisonKind::different_work);
+  EXPECT_TRUE(contains(section_html, "note different-work"));
+  EXPECT_TRUE(contains(section_html, "compute different outputs"));
+  EXPECT_TRUE(contains(section_html, "Output agreement was not checked"));
+  EXPECT_TRUE(!contains(section_html, "Both variants produce"));
+}
+
 } // namespace
 
 int main() {
@@ -162,5 +174,6 @@ int main() {
       TEST_CASE(should_word_a_memory_verdict_in_bytes),
       TEST_CASE(should_add_the_memory_table_and_pressure_note_when_rounds_carry_memory),
       TEST_CASE(should_leave_memory_out_for_rounds_without_it),
+      TEST_CASE(should_label_a_different_work_comparison_at_the_top_of_the_verdict),
   });
 }

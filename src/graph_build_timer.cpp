@@ -31,6 +31,15 @@ std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph() const {
   return output_arrays;
 }
 
+std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph_for_round(
+    int round_index) const {
+  const Clock::time_point started_at = Clock::now();
+  std::vector<mlx::core::array> output_arrays =
+      timed_factory_.build_fresh_graph_for_round(round_index);
+  record_call(microseconds_between(started_at, Clock::now()));
+  return output_arrays;
+}
+
 StagedGraph TimedGraphFactory::build_fresh_staged_graph() const {
   const Clock::time_point started_at = Clock::now();
   StagedGraph staged_graph = timed_factory_.build_fresh_staged_graph();

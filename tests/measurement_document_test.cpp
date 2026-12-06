@@ -292,7 +292,7 @@ void give_the_producer_work(MeasuredRun& variant_measurement) {
   variant_measurement.timeline_graph.nodes[0].work.bytes_read = 80'000;
   variant_measurement.timeline_graph.nodes[0].work.is_arithmetic_counted = true;
   variant_measurement.timeline_graph.nodes[0].work.arithmetic_operations = 10e6;
-  variant_measurement.machine_ceilings = {true, 1e9, 1e12, "bfloat16"};
+  variant_measurement.machine_ceilings = {true, 1e9, 1e12, "bfloat16", {}};
 }
 
 void should_judge_each_node_against_the_machine_ceilings() {

@@ -36,6 +36,12 @@ nav a:hover { color: var(--ink); }
 section { padding: 14px 24px 6px; }
 h2 { font-size: 15px; margin: 6px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
 .note { color: var(--muted); font-size: 12px; max-width: 980px; }
+.note.calibration-busy { color: var(--ink); background: var(--panel); border: 1px solid var(--rule);
+  border-left: 4px solid var(--slice-scheduling); border-radius: 6px; padding: 8px 12px; }
+.note.different-work { color: var(--ink); background: var(--panel); border: 1px solid var(--rule);
+  border-left: 4px solid var(--slice-queued); border-radius: 6px; padding: 8px 12px; }
+.note.on-chip-residency { color: var(--ink); background: var(--panel); border: 1px solid var(--rule);
+  border-left: 4px solid var(--slice-scheduling); border-radius: 6px; padding: 8px 12px; }
 .verdict { font-size: 15px; font-weight: 600; max-width: 980px; margin: 4px 0 12px;
   background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--slice-compute);
   border-radius: 6px; padding: 10px 14px; }
@@ -73,6 +79,8 @@ td.number { text-align: right; font-variant-numeric: tabular-nums; }
 .limit-data { background: var(--need-data); }
 .limit-arithmetic { background: var(--need-arithmetic); }
 .limit-neither { background: var(--slice-scheduling); }
+.work-source { color: var(--muted); font-weight: 500; }
+.on-chip-resident { color: var(--slice-scheduling); font-weight: 600; font-size: 11px; white-space: nowrap; }
 td.underfills-gpu, .underfills-gpu { color: var(--slice-scheduling); font-weight: 600; }
 .class-badge { border-radius: 3px; padding: 1px 6px; font-size: 11px; color: #fff; }
 .gantt-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); }
@@ -81,6 +89,8 @@ td.underfills-gpu, .underfills-gpu { color: var(--slice-scheduling); font-weight
 .gantt .lane { fill: var(--lane); }
 .gantt .grid { stroke: var(--rule); stroke-width: 1; }
 .gantt .dependency-arrow { stroke: var(--slice-stalled); stroke-width: 1; fill: none; opacity: .55; }
+.gantt .critical-path-cpu { stroke: var(--slice-stalled); stroke-width: 2; }
+.mixed-overlap-cards { margin: 8px 0 10px; }
 .wired-chart { width: 100%; max-width: 1100px; height: auto; display: block; background: var(--panel);
   border: 1px solid var(--rule); border-radius: 6px; }
 .wired-chart .grid { stroke: var(--rule); stroke-width: 1; }

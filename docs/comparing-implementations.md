@@ -150,6 +150,18 @@ custom_kernel_grid_stride_double_float_float   1         4             ⚠ 4 of 
 
 The verdict says the 4-threadgroup launch is slower; the table says why: it can keep at most 4 of the GPU's 16 cores busy. The same numbers are in each variant's measurement file, under `nodes[].kernel_dispatches` ([format](measurement-file.md#nodes)).
 
+## Comparing jobs that do different amounts of work
+
+By default, `mlx_perf_compare_to_report` refuses two jobs whose outputs differ in count, shape or dtype — the right safeguard for "same result, faster?". To answer "how much cheaper is doing less work?" (for example, a full 248,320-row output head against a 32,768-row subset, or a two-row projection against a one-row one), call `mlx_perf_compare_to_report_with_options` with `allow_different_outputs = 1`:
+
+```c
+mlx_perf_compare_options options = {sizeof(mlx_perf_compare_options), 1};
+mlx_perf_compare_to_report_with_options(&full_head, &subset_head, "Vocabulary subset",
+                                        output_directory, "vocab_head", &options, &summary);
+```
+
+Both jobs still evaluate all of their outputs so nothing is pruned. The comparison page opens with a banner stating the two jobs compute different outputs, `comparison_kind` is `"different_work"` with `output_agreement: null` in the JSON record, and `summary.max_absolute_output_difference` is `NaN`.
+
 ## Comparing a custom Metal kernel
 
 Build the candidate with MLX-C's `mlx_fast_metal_kernel_*` functions (or `mlx::core::fast::metal_kernel` in C++) and the baseline with the stock operation. Every custom kernel's primitive is named `CustomKernel`, so the measurement file adds `kernel_name`: MLX's name for that kernel, `custom_kernel_` followed by the name you gave it. Two custom kernels in one job stay distinguishable in the report, the graph and the JSON.

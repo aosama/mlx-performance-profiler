@@ -34,6 +34,12 @@ class GraphFactory {
   virtual ~GraphFactory() = default;
   // Returns the job's output arrays, unevaluated, on a brand-new graph.
   virtual std::vector<mlx::core::array> build_fresh_graph() const = 0;
+  // Builds a fresh graph for timed round `round_index` (0, 1, 2, ...), so a
+  // caller rotating distinct weight buffers across rounds needs no mutable
+  // counter state (#66). Default delegates to build_fresh_graph().
+  virtual std::vector<mlx::core::array> build_fresh_graph_for_round(int /*round_index*/) const {
+    return build_fresh_graph();
+  }
   // The same graph with stage cuts. Jobs with no natural stages need not
   // override it: no cuts means the profiler times nodes individually unless
   // asked otherwise.
