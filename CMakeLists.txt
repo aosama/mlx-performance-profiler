@@ -163,6 +163,9 @@ add_library(mlx_perf STATIC
     src/output_agreement.cpp
     src/measurement_session.cpp
     src/paired_measurement.cpp
+    src/sweep_measurement.cpp
+    src/sweep_record.cpp
+    src/report_sweep_page.cpp
     src/measurement_document.cpp
     src/measurement_file.cpp
     src/json_value.cpp
@@ -172,6 +175,7 @@ add_library(mlx_perf STATIC
     src/c_api_support.cpp
     src/mlx_perf_c_api.cpp
     src/mlx_perf_c_api_procedures.cpp
+    src/mlx_perf_c_api_sweeps.cpp
     src/mlx_perf_c_api_wired_memory.cpp)
 add_library(mlx_perf::mlx_perf ALIAS mlx_perf)
 # Consumers see the C API alone, installed or built from source.

@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/sweep-record.schema.json",
+  "title": "mlx-performance-profiler scaling sweep record, schema version 2",
+  "description": "Written as <report_file_base>.json by mlx_perf_measure_sweep_to_report: N-way rotated interleaved scaling sweep points, roofline shares, and relative/marginal deltas (#67).",
+  "type": "object",
+  "required": [
+    "kind",
+    "machine_ceilings",
+    "points",
+    "round_count",
+    "schema_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "kind": {
+      "const": "sweep"
+    },
+    "round_count": {
+      "type": "integer"
+    },
+    "machine_ceilings": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "arithmetic_dtype",
+        "arithmetic_operations_per_second",
+        "memory_read_bytes_per_second"
+      ],
+      "properties": {
+        "memory_read_bytes_per_second": {
+          "type": "number"
+        },
+        "arithmetic_operations_per_second": {
+          "type": "number"
+        },
+        "arithmetic_dtype": {
+          "enum": [
+            "float16",
+            "bfloat16"
+          ]
+        },
+        "calibration_spread": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "arithmetic_after_operations_per_second",
+            "arithmetic_before_operations_per_second",
+            "arithmetic_spread_ratio",
+            "memory_after_bytes_per_second",
+            "memory_before_bytes_per_second",
+            "memory_spread_ratio",
+            "was_busy"
+          ],
+          "properties": {
+            "memory_before_bytes_per_second": { "type": "number" },
+            "memory_after_bytes_per_second": { "type": "number" },
+            "arithmetic_before_operations_per_second": { "type": "number" },
+            "arithmetic_after_operations_per_second": { "type": "number" },
+            "memory_spread_ratio": { "type": "number" },
+            "arithmetic_spread_ratio": { "type": "number" },
+            "was_busy": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "arithmetic_share",
+          "data_movement_share",
+          "executed_node_count",
+          "gpu_span_us",
+          "host_submission_us",
+          "job_wall_us",
+          "limited_by",
+          "point_name",
+          "total_arithmetic_ops",
+          "total_bytes_read",
+          "total_bytes_written",
+          "vs_baseline",
+          "vs_previous"
+        ],
+        "properties": {
+          "point_name": { "type": "string" },
+          "job_wall_us": {
+            "type": "object",
+            "required": ["lower_quartile", "max", "median", "min", "samples", "upper_quartile"],
+            "properties": {
+              "median": { "type": "number" },
+              "min": { "type": "number" },
+              "max": { "type": "number" },
+              "lower_quartile": { "type": "number" },
+              "upper_quartile": { "type": "number" },
+              "samples": { "type": "array", "items": { "type": "number" } }
+            }
+          },
+          "gpu_span_us": {
+            "type": "object",
+            "required": ["lower_quartile", "max", "median", "min", "samples", "upper_quartile"],
+            "properties": {
+              "median": { "type": "number" },
+              "min": { "type": "number" },
+              "max": { "type": "number" },
+              "lower_quartile": { "type": "number" },
+              "upper_quartile": { "type": "number" },
+              "samples": { "type": "array", "items": { "type": "number" } }
+            }
+          },
+          "host_submission_us": {
+            "type": "object",
+            "required": ["lower_quartile", "max", "median", "min", "samples", "upper_quartile"],
+            "properties": {
+              "median": { "type": "number" },
+              "min": { "type": "number" },
+              "max": { "type": "number" },
+              "lower_quartile": { "type": "number" },
+              "upper_quartile": { "type": "number" },
+              "samples": { "type": "array", "items": { "type": "number" } }
+            }
+          },
+          "executed_node_count": { "type": "integer" },
+          "total_bytes_read": { "type": "integer" },
+          "total_bytes_written": { "type": "integer" },
+          "total_arithmetic_ops": { "type": ["number", "null"] },
+          "data_movement_share": { "type": ["number", "null"] },
+          "arithmetic_share": { "type": ["number", "null"] },
+          "limited_by": {
+            "type": ["string", "null"],
+            "enum": ["data_movement", "arithmetic", "neither", null]
+          },
+          "vs_baseline": {
+            "type": "object",
+            "required": ["delta_gpu_span_us", "delta_job_wall_us", "ratio_gpu_span", "ratio_job_wall"],
+            "properties": {
+              "delta_job_wall_us": { "type": "number" },
+              "ratio_job_wall": { "type": ["number", "null"] },
+              "delta_gpu_span_us": { "type": "number" },
+              "ratio_gpu_span": { "type": ["number", "null"] }
+            }
+          },
+          "vs_previous": {
+            "type": ["object", "null"],
+            "required": ["delta_gpu_span_us", "delta_job_wall_us", "ratio_gpu_span", "ratio_job_wall"],
+            "properties": {
+              "delta_job_wall_us": { "type": "number" },
+              "ratio_job_wall": { "type": ["number", "null"] },
+              "delta_gpu_span_us": { "type": "number" },
+              "ratio_gpu_span": { "type": ["number", "null"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

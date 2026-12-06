@@ -245,6 +245,46 @@ int mlx_perf_compare_to_report_with_options(const mlx_perf_variant* baseline,
                                             const mlx_perf_compare_options* options,
                                             mlx_perf_comparison_summary* summary);
 
+/* Options for mlx_perf_measure_sweep_to_report (#67). Always zero-initialize
+ * and set `struct_size = sizeof(mlx_perf_sweep_options)`. `round_count == 0`
+ * defaults to 12 rotated interleaved rounds. */
+typedef struct mlx_perf_sweep_options {
+  size_t struct_size;
+  int round_count;
+  int cold_memory;
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
+} mlx_perf_sweep_options;
+
+/* One point's headline scaling numbers from mlx_perf_measure_sweep_to_report.
+ * Unmeasured ratios or shares are NaN. */
+typedef struct mlx_perf_sweep_point_summary {
+  double job_wall_median_us;
+  double job_wall_min_us;
+  double job_wall_max_us;
+  double gpu_span_median_us;
+  double host_submission_median_us;
+  double data_movement_share;
+  double arithmetic_share;
+  double ratio_vs_baseline;
+  double delta_vs_previous_us;
+} mlx_perf_sweep_point_summary;
+
+/* Measures N named jobs in one interleaved scaling sweep (each round visits
+ * all N points in rotated order; output shapes and dtypes may differ across
+ * points) and writes `<output_directory>/<report_file_base>.html` and `.json`
+ * (`"kind": "sweep"`). `options` and `point_summaries` may be NULL; when
+ * `point_summaries` is non-NULL it must hold `point_count` entries. */
+int mlx_perf_measure_sweep_to_report(const mlx_perf_variant* points,
+                                     size_t point_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     const mlx_perf_sweep_options* options,
+                                     mlx_perf_sweep_point_summary* point_summaries);
+
 /* One step of a procedure: returns 0 on success. Any other value ends the
  * comparison, writing nothing, with "procedure <name>: run returned <n>"
  * (or "prepare returned <n>") in mlx_perf_last_error(). */

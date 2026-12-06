@@ -233,6 +233,17 @@ host is still encoding, and its end is bounded by an empty marker buffer
 (an upper bound by the marker's small scheduling gap, the same for both
 variants). The order of the two variants flips every round.
 
+## The scaling sweep record (`"kind": "sweep"`)
+
+Written as `<base>.json` beside an N-way interleaved scaling sweep report (`mlx_perf_measure_sweep_to_report`).
+
+| Field | Meaning |
+|---|---|
+| `schema_version`, `kind` | `2`, `"sweep"` |
+| `round_count` | number of rotated interleaved rounds run per metric |
+| `machine_ceilings` | one shared before/after bracketing calibration for the whole sweep |
+| `points[]` | one record per point in caller order: `point_name`, `job_wall_us`, `gpu_span_us`, `host_submission_us` (each with `median`, `min`, `max`, quartiles, `samples`), `executed_node_count`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops`, aggregate `data_movement_share`, `arithmetic_share`, `limited_by`, `vs_baseline` (`delta_*`, `ratio_*` against `points[0]`), and `vs_previous` (marginal `delta_*`, `ratio_*` against the previous point; `null` for `points[0]`) |
+
 ## The procedure comparison record (`"kind": "procedure_comparison"`)
 
 Written as `<base>.json` beside a procedure comparison page

@@ -76,6 +76,20 @@ When passing custom-kernel work declarations in `mlx_perf_profile_options` or `m
 
 A comparison measures two ways of computing the same thing, so both must append the same number of outputs, in the same order, with the same shapes and dtypes. Nothing is measured or written. Values may differ: the largest element-wise difference is reported, not judged.
 
+### A scaling sweep request is invalid
+
+> error: `<entry point>: null or empty points`
+
+> error: `<entry point>: round_count must not be negative`
+
+> error: `sweep point name "<name>" must be non-empty without '/'`
+
+> error: `duplicate sweep point name "<name>" (ignoring case)`
+
+> error: `cannot write the sweep report into <directory>`
+
+Supply at least one sweep point with distinct non-empty names containing no `/`, a non-negative `round_count` (`0` defaults to 12), and an existing writable output directory.
+
 ### A procedure step reported a failure
 
 > error: `procedure <name>: run returned <value>`

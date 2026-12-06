@@ -107,6 +107,20 @@ int mlx_perf_compare_to_report_with_options(const mlx_perf_variant* baseline,
 
 Same as `mlx_perf_compare_to_report`, with explicit options (`options` may be `NULL` for the defaults). Set `options->struct_size = sizeof(mlx_perf_compare_options)` and `options->allow_different_outputs = 1` to compare two jobs whose outputs differ in count, shape or dtype (the verdict is then labelled as a cost difference between different work, `output_agreement` is `null` in the JSON record, and `summary->max_absolute_output_difference` is `NaN`). Guide: [Comparing two implementations](../comparing-implementations.md#comparing-jobs-that-do-different-amounts-of-work).
 
+### mlx_perf_measure_sweep_to_report
+
+```c
+int mlx_perf_measure_sweep_to_report(const mlx_perf_variant* points,
+                                     size_t point_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     const mlx_perf_sweep_options* options,
+                                     mlx_perf_sweep_point_summary* point_summaries);
+```
+
+Measures `point_count` named jobs in one interleaved scaling sweep where each round visits every point in rotated order (spreading thermal drift evenly across every point). Output counts, shapes and dtypes may differ across points by design. Writes `<output_directory>/<report_file_base>.html` (scaling chart + sortable summary table) and `<report_file_base>.json` (`"kind": "sweep"`). `options` and `point_summaries` may be `NULL`; when `point_summaries` is non-`NULL` it must hold `point_count` entries.
+
 ### mlx_perf_compare_procedures_to_report
 
 ```c
@@ -292,6 +306,40 @@ typedef struct mlx_perf_compare_options {
 ```
 
 Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations, `cold_memory` and round-indexed builders apply to the paired rounds.
+
+### mlx_perf_sweep_options
+
+```c
+typedef struct mlx_perf_sweep_options {
+  size_t struct_size;
+  int round_count;
+  int cold_memory;
+  const mlx_perf_kernel_work_declaration* kernel_work_declarations;
+  size_t kernel_work_declaration_count;
+  mlx_perf_kernel_work_fn kernel_work_callback;
+  void* kernel_work_callback_payload;
+} mlx_perf_sweep_options;
+```
+
+Options for `mlx_perf_measure_sweep_to_report`. Zero-initialize and set `struct_size = sizeof(mlx_perf_sweep_options)`. `round_count == 0` defaults to 12 rotated interleaved rounds; non-zero `cold_memory` runs an untimed >SLC sweep before every timed round; custom-kernel work declarations apply to every point.
+
+### mlx_perf_sweep_point_summary
+
+```c
+typedef struct mlx_perf_sweep_point_summary {
+  double job_wall_median_us;
+  double job_wall_min_us;
+  double job_wall_max_us;
+  double gpu_span_median_us;
+  double host_submission_median_us;
+  double data_movement_share;
+  double arithmetic_share;
+  double ratio_vs_baseline;
+  double delta_vs_previous_us;
+} mlx_perf_sweep_point_summary;
+```
+
+One sweep point's headline scaling figures. Unjudged shares, ratios against a zero baseline, and `delta_vs_previous_us` on point `0` are `NaN`.
 
 ### mlx_perf_metric_comparison
 
