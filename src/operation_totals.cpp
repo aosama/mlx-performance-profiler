@@ -15,12 +15,12 @@ JsonValue number_or_null(bool is_known, double number_value) {
   return is_known ? json_number(number_value) : JsonValue();
 }
 
-JsonValue int_array(const std::vector<int>& values) {
-  Array json_values;
-  for (const int element : values) {
-    json_values.push_back(json_number(static_cast<double>(element)));
+JsonValue int_array(const std::vector<int>& dimensions) {
+  Array json_dimensions;
+  for (const int dimension : dimensions) {
+    json_dimensions.push_back(json_number(static_cast<double>(dimension)));
   }
-  return JsonValue(std::move(json_values));
+  return JsonValue(std::move(json_dimensions));
 }
 
 OperationGroupKey key_for_node(const GraphNode& graph_node) {
@@ -108,6 +108,9 @@ std::vector<OperationTotal> compute_operation_totals(
   const bool is_per_node_timed = gpu_timeline.granularity == TimelineGranularity::per_node;
   std::map<OperationGroupKey, OperationTotal> key_to_total;
   for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
+    if (gpu_timeline.nodes[position].node == nullptr) {
+      continue;
+    }
     const GraphNode& graph_node = *gpu_timeline.nodes[position].node;
     const OperationGroupKey group_key = key_for_node(graph_node);
     auto [entry, was_inserted] = key_to_total.try_emplace(group_key);

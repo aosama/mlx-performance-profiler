@@ -1,11 +1,8 @@
 #include "mlx_perf/mlx_perf_c_api.h"
 
+#include "c_api_graph_bridge.h"
 #include "c_api_support.h"
-#include "custom_kernel_work.h"
-#include "graph_build_timer.h"
-#include "graph_factory.h"
 #include "graph_model.h"
-#include "mlx_c_interop.h"
 #include "report_sweep_page.h"
 #include "sweep_measurement.h"
 
@@ -20,101 +17,80 @@ namespace {
 
 using namespace mlx_perf;
 
-class SweepCallbackFactory final : public GraphFactory {
- public:
-  SweepCallbackFactory(mlx_perf_build_graph_fn build_graph, void* builder_payload)
-      : build_graph_(build_graph), builder_payload_(builder_payload) {}
+constexpr const char* SWEEP_ENTRY_POINT_NAME = "mlx_perf_measure_sweep_to_report";
 
-  std::vector<mlx::core::array> build_fresh_graph() const override {
-    mlx_vector_array fresh_outputs = mlx_vector_array_new();
-    const int status = build_graph_(fresh_outputs, builder_payload_);
-    if (status != 0) {
-      mlx_vector_array_free(fresh_outputs);
-      throw std::runtime_error("build_graph callback returned " + std::to_string(status));
-    }
-    std::vector<mlx::core::array> outputs;
-    try {
-      outputs = read_mlx_c_vector(fresh_outputs);
-    } catch (...) {
-      mlx_vector_array_free(fresh_outputs);
-      throw;
-    }
-    mlx_vector_array_free(fresh_outputs);
-    if (outputs.empty()) {
-      throw std::runtime_error("build_graph callback produced no outputs");
-    }
-    return outputs;
-  }
-
- private:
-  mlx_perf_build_graph_fn build_graph_;
-  void* builder_payload_;
+struct SweepJobSet {
+  std::vector<std::unique_ptr<CallbackGraphFactory>> factories;
+  std::vector<SweepPointJob> jobs;
+  std::unordered_map<int, mlx::core::Stream> stream_index_to_stream;
 };
 
-struct SweepWorkCallbackBridge {
-  mlx_perf_kernel_work_fn callback = nullptr;
-  void* payload = nullptr;
-};
-
-KernelWorkDeclaration convert_declaration(const mlx_perf_kernel_work_declaration& c_decl,
-                                          bool requires_name,
-                                          const char* entry_point_name) {
-  KernelWorkDeclaration declaration;
-  if (c_decl.kernel_name != nullptr) {
-    declaration.kernel_name = c_decl.kernel_name;
+SweepOptions parse_sweep_options(const mlx_perf_sweep_options* options,
+                                 CKernelWorkCallbackBridge& callback_bridge) {
+  const mlx_perf_sweep_options parsed_options = read_c_options(options, SWEEP_ENTRY_POINT_NAME);
+  if (parsed_options.round_count < 0) {
+    throw std::invalid_argument(std::string(SWEEP_ENTRY_POINT_NAME) +
+                                ": round_count must not be negative");
   }
-  if (requires_name && declaration.kernel_name.empty()) {
-    throw std::invalid_argument(std::string(entry_point_name) +
-                                ": empty kernel_name in work declaration");
-  }
-  declaration.has_bytes_read = c_decl.has_bytes_read != 0;
-  declaration.bytes_read = c_decl.bytes_read;
-  declaration.has_bytes_written = c_decl.has_bytes_written != 0;
-  declaration.bytes_written = c_decl.bytes_written;
-  declaration.has_arithmetic_operations = c_decl.has_arithmetic_operations != 0;
-  declaration.arithmetic_operations = c_decl.arithmetic_operations;
-  validate_kernel_work_declaration(declaration);
-  return declaration;
+  SweepOptions sweep_options;
+  sweep_options.round_count =
+      parsed_options.round_count == 0 ? DEFAULT_SWEEP_ROUND_COUNT : parsed_options.round_count;
+  sweep_options.timeline_options.cold_memory = parsed_options.cold_memory != 0;
+  sweep_options.timeline_options.custom_kernel_work = build_custom_kernel_work_table(
+      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
+      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
+      callback_bridge, SWEEP_ENTRY_POINT_NAME);
+  return sweep_options;
 }
 
-bool invoke_sweep_work_callback(const GraphNode& graph_node,
-                                KernelWorkDeclaration& declaration_out,
-                                void* bridge_payload) {
-  const auto* bridge = static_cast<const SweepWorkCallbackBridge*>(bridge_payload);
-  mlx_perf_kernel_work_declaration c_decl{};
-  const int* shape_data =
-      graph_node.shape_dimensions.empty() ? nullptr : graph_node.shape_dimensions.data();
-  if (bridge->callback(graph_node.kernel_name.c_str(), shape_data,
-                       graph_node.shape_dimensions.size(), &c_decl, bridge->payload) == 0) {
-    return false;
+SweepJobSet build_sweep_job_set(const mlx_perf_variant* points, std::size_t point_count) {
+  if (point_count == 0 || points == nullptr) {
+    throw std::invalid_argument(std::string(SWEEP_ENTRY_POINT_NAME) + ": null or empty points");
   }
-  declaration_out = convert_declaration(c_decl, false, "kernel_work_callback");
-  return true;
+  SweepJobSet job_set;
+  job_set.factories.reserve(point_count);
+  job_set.jobs.reserve(point_count);
+  for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
+    require_strings({points[point_index].variant_name}, SWEEP_ENTRY_POINT_NAME);
+    require_graph_builder(points[point_index].build_graph, nullptr, SWEEP_ENTRY_POINT_NAME);
+    job_set.factories.push_back(std::make_unique<CallbackGraphFactory>(
+        points[point_index].build_graph, points[point_index].builder_payload));
+    job_set.jobs.push_back({points[point_index].variant_name, *job_set.factories.back()});
+    for (const auto& [stream_index, stream] :
+         collect_streams(capture_graph(job_set.factories.back()->build_fresh_graph()))) {
+      job_set.stream_index_to_stream.emplace(stream_index, stream);
+    }
+  }
+  return job_set;
 }
 
 void fill_sweep_summaries(const SweepMeasurement& sweep_measurement,
                           mlx_perf_sweep_point_summary* summaries) {
+  if (sweep_measurement.points.empty()) {
+    return;
+  }
   const double quiet_nan = std::numeric_limits<double>::quiet_NaN();
   const double baseline_median = sweep_measurement.points.front().job_wall_summary.median;
-  for (std::size_t index = 0; index < sweep_measurement.points.size(); ++index) {
-    const SweepPointMeasurement& point = sweep_measurement.points[index];
+  for (std::size_t point_index = 0; point_index < sweep_measurement.points.size(); ++point_index) {
+    const SweepPointMeasurement& point = sweep_measurement.points[point_index];
     const WorkJudgement& judgement = point.aggregate_work_judgement;
-    mlx_perf_sweep_point_summary& out = summaries[index];
-    out.job_wall_median_us = point.job_wall_summary.median;
-    out.job_wall_min_us = point.job_wall_summary.minimum;
-    out.job_wall_max_us = point.job_wall_summary.maximum;
-    out.gpu_span_median_us = point.gpu_span_summary.median;
-    out.host_submission_median_us = point.host_submission_summary.median;
-    out.data_movement_share = judgement.has_shares ? judgement.data_movement_share : quiet_nan;
-    out.arithmetic_share =
+    mlx_perf_sweep_point_summary& point_summary = summaries[point_index];
+    point_summary.job_wall_median_us = point.job_wall_summary.median;
+    point_summary.job_wall_min_us = point.job_wall_summary.minimum;
+    point_summary.job_wall_max_us = point.job_wall_summary.maximum;
+    point_summary.gpu_span_median_us = point.gpu_span_summary.median;
+    point_summary.host_submission_median_us = point.host_submission_summary.median;
+    point_summary.data_movement_share =
+        judgement.has_shares ? judgement.data_movement_share : quiet_nan;
+    point_summary.arithmetic_share =
         (judgement.has_shares && judgement.has_arithmetic_time) ? judgement.arithmetic_share
                                                                 : quiet_nan;
-    out.ratio_vs_baseline =
+    point_summary.ratio_vs_baseline =
         baseline_median > 0.0 ? point.job_wall_summary.median / baseline_median : quiet_nan;
-    out.delta_vs_previous_us = index == 0
+    point_summary.delta_vs_previous_us = point_index == 0
         ? quiet_nan
         : point.job_wall_summary.median -
-              sweep_measurement.points[index - 1].job_wall_summary.median;
+              sweep_measurement.points[point_index - 1].job_wall_summary.median;
   }
 }
 
@@ -125,56 +101,12 @@ void measure_sweep_to_report_impl(const mlx_perf_variant* points,
                                   const char* report_file_base,
                                   const mlx_perf_sweep_options* options,
                                   mlx_perf_sweep_point_summary* point_summaries) {
-  constexpr const char* ENTRY_NAME = "mlx_perf_measure_sweep_to_report";
-  require_strings({report_title, output_directory, report_file_base}, ENTRY_NAME);
-  if (point_count == 0 || points == nullptr) {
-    throw std::invalid_argument(std::string(ENTRY_NAME) + ": null or empty points");
-  }
-  const mlx_perf_sweep_options parsed_options = read_c_options(options, ENTRY_NAME);
-  if (parsed_options.round_count < 0) {
-    throw std::invalid_argument(std::string(ENTRY_NAME) + ": round_count must not be negative");
-  }
-  SweepOptions sweep_options;
-  sweep_options.round_count =
-      parsed_options.round_count == 0 ? DEFAULT_SWEEP_ROUND_COUNT : parsed_options.round_count;
-  sweep_options.timeline_options.cold_memory = parsed_options.cold_memory != 0;
-
-  if (parsed_options.kernel_work_declaration_count > 0 &&
-      parsed_options.kernel_work_declarations == nullptr) {
-    throw std::invalid_argument(std::string(ENTRY_NAME) + ": null kernel_work_declarations");
-  }
-  for (std::size_t index = 0; index < parsed_options.kernel_work_declaration_count; ++index) {
-    sweep_options.timeline_options.custom_kernel_work.declarations.push_back(
-        convert_declaration(parsed_options.kernel_work_declarations[index], true, ENTRY_NAME));
-  }
-  SweepWorkCallbackBridge callback_bridge;
-  if (parsed_options.kernel_work_callback != nullptr) {
-    callback_bridge = {parsed_options.kernel_work_callback,
-                       parsed_options.kernel_work_callback_payload};
-    sweep_options.timeline_options.custom_kernel_work.lookup_callback = invoke_sweep_work_callback;
-    sweep_options.timeline_options.custom_kernel_work.callback_payload = &callback_bridge;
-  }
-
-  std::vector<std::unique_ptr<SweepCallbackFactory>> factories;
-  std::vector<SweepPointJob> jobs;
-  std::unordered_map<int, mlx::core::Stream> stream_index_to_stream;
-  factories.reserve(point_count);
-  jobs.reserve(point_count);
-  for (std::size_t index = 0; index < point_count; ++index) {
-    if (points[index].variant_name == nullptr || points[index].build_graph == nullptr) {
-      throw std::invalid_argument(std::string(ENTRY_NAME) + ": null argument");
-    }
-    factories.push_back(std::make_unique<SweepCallbackFactory>(points[index].build_graph,
-                                                               points[index].builder_payload));
-    jobs.push_back({points[index].variant_name, *factories.back()});
-    for (const auto& [stream_index, stream] :
-         collect_streams(capture_graph(factories.back()->build_fresh_graph()))) {
-      stream_index_to_stream.emplace(stream_index, stream);
-    }
-  }
-
+  require_strings({report_title, output_directory, report_file_base}, SWEEP_ENTRY_POINT_NAME);
+  CKernelWorkCallbackBridge callback_bridge;
+  const SweepOptions sweep_options = parse_sweep_options(options, callback_bridge);
+  const SweepJobSet job_set = build_sweep_job_set(points, point_count);
   const SweepMeasurement sweep_measurement =
-      measure_sweep(jobs, stream_index_to_stream, sweep_options);
+      measure_sweep(job_set.jobs, job_set.stream_index_to_stream, sweep_options);
   if (!write_sweep_report_files(report_title, sweep_measurement, output_directory,
                                 report_file_base)) {
     throw std::runtime_error("cannot write the sweep report into " + std::string(output_directory));

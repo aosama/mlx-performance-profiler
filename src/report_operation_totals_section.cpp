@@ -16,9 +16,9 @@ std::string display_operation_name(const OperationGroupKey& group_key) {
 }
 
 std::string format_percent(double share) {
-  char formatted[24];
-  std::snprintf(formatted, sizeof(formatted), "%.1f%%", share * 100.0);
-  return formatted;
+  char formatted_percent[24];
+  std::snprintf(formatted_percent, sizeof(formatted_percent), "%.1f%%", share * 100.0);
+  return formatted_percent;
 }
 
 std::string format_signed_microseconds(double delta_microseconds) {
@@ -30,10 +30,10 @@ std::string format_percent_change(double baseline_value, double candidate_value)
   if (baseline_value <= 0.0) {
     return "—";
   }
-  char formatted[32];
-  std::snprintf(formatted, sizeof(formatted), "%+.1f%%",
+  char formatted_change[32];
+  std::snprintf(formatted_change, sizeof(formatted_change), "%+.1f%%",
                 100.0 * (candidate_value - baseline_value) / baseline_value);
-  return formatted;
+  return formatted_change;
 }
 
 std::string render_limit_badge(WorkLimit work_limit) {

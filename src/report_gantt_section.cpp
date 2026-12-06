@@ -276,25 +276,25 @@ std::string render_mixed_overlap_summary(const MixedStreamOverlap& overlap) {
   if (!overlap.is_mixed()) {
     return "";
   }
-  std::ostringstream html;
-  html << "<div class=\"cards mixed-overlap-cards\">"
-       << "<div class=\"card\"><div class=\"card-value\">"
-       << escape_html_text(format_microseconds(overlap.gpu_busy_microseconds))
-       << "</div><div class=\"card-label\">GPU busy (union)</div>"
-       << "<div class=\"card-detail\">Time any GPU stream executed</div></div>"
-       << "<div class=\"card\"><div class=\"card-value\">"
-       << escape_html_text(format_microseconds(overlap.cpu_stream_busy_microseconds))
-       << "</div><div class=\"card-label\">CPU stream busy</div>"
-       << "<div class=\"card-detail\">Union of CPU-stream ops</div></div>"
-       << "<div class=\"card\"><div class=\"card-value\">"
-       << escape_html_text(format_microseconds(overlap.overlapped_cpu_gpu_microseconds))
-       << "</div><div class=\"card-label\">Overlapped CPU + GPU</div>"
-       << "<div class=\"card-detail\">CPU latency hidden behind GPU</div></div>"
-       << "<div class=\"card\"><div class=\"card-value\">"
-       << escape_html_text(format_microseconds(overlap.gpu_stalled_on_cpu_microseconds))
-       << "</div><div class=\"card-label\">GPU stalled on CPU</div>"
-       << "<div class=\"card-detail\">Critical-path CPU hand-off waits</div></div></div>";
-  return html.str();
+  std::ostringstream summary_html;
+  summary_html << "<div class=\"cards mixed-overlap-cards\">"
+               << "<div class=\"card\"><div class=\"card-value\">"
+               << escape_html_text(format_microseconds(overlap.gpu_busy_microseconds))
+               << "</div><div class=\"card-label\">GPU busy (union)</div>"
+               << "<div class=\"card-detail\">Time any GPU stream executed</div></div>"
+               << "<div class=\"card\"><div class=\"card-value\">"
+               << escape_html_text(format_microseconds(overlap.cpu_stream_busy_microseconds))
+               << "</div><div class=\"card-label\">CPU stream busy</div>"
+               << "<div class=\"card-detail\">Union of CPU-stream ops</div></div>"
+               << "<div class=\"card\"><div class=\"card-value\">"
+               << escape_html_text(format_microseconds(overlap.overlapped_cpu_gpu_microseconds))
+               << "</div><div class=\"card-label\">Overlapped CPU + GPU</div>"
+               << "<div class=\"card-detail\">CPU latency hidden behind GPU</div></div>"
+               << "<div class=\"card\"><div class=\"card-value\">"
+               << escape_html_text(format_microseconds(overlap.gpu_stalled_on_cpu_microseconds))
+               << "</div><div class=\"card-label\">GPU stalled on CPU</div>"
+               << "<div class=\"card-detail\">Critical-path CPU hand-off waits</div></div></div>";
+  return summary_html.str();
 }
 
 } // namespace

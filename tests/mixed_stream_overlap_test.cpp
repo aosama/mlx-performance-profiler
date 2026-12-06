@@ -206,6 +206,56 @@ void should_not_count_stall_while_another_gpu_stream_keeps_the_gpu_busy() {
   EXPECT_NEAR(overlap.node_position_to_overlap[1].critical_path_gpu_stall_microseconds, 40.0, 1e-9);
 }
 
+void should_compute_job_level_cpu_stall_in_per_stage_granularity() {
+  GpuTimeline stage_timeline;
+  stage_timeline.granularity = TimelineGranularity::per_stage;
+  stage_timeline.streams = {
+      {0, true, 1, 0.0, 130.0, 130.0, 20.0, 80.0},
+      {1, false, 1, 10.0, 110.0, 100.0, 100.0, 0.0},
+  };
+  StageTimeline cpu_stage;
+  cpu_stage.stage_name = "stage_0";
+  cpu_stage.stream_index = 1;
+  cpu_stage.timestamps.issue_started_microseconds = 10.0;
+  cpu_stage.timestamps.completed_microseconds = 110.0;
+  cpu_stage.breakdown.compute_microseconds = 100.0;
+
+  StageTimeline gpu_stage;
+  gpu_stage.stage_name = "stage_1";
+  gpu_stage.stream_index = 0;
+  gpu_stage.timestamps.has_gpu_window = true;
+  gpu_stage.timestamps.issue_started_microseconds = 30.0;
+  gpu_stage.timestamps.gpu_started_microseconds = 110.0;
+  gpu_stage.timestamps.gpu_finished_microseconds = 130.0;
+  gpu_stage.timestamps.completed_microseconds = 130.0;
+  gpu_stage.breakdown.wait_on_dependency_microseconds = 80.0;
+  gpu_stage.breakdown.compute_microseconds = 20.0;
+  gpu_stage.cross_stream_producer_stage_positions = {0, -1, 99};
+
+  stage_timeline.stages = {cpu_stage, gpu_stage};
+  const MixedStreamOverlap overlap = analyze_mixed_stream_overlap(stage_timeline);
+  EXPECT_TRUE(overlap.is_mixed());
+  EXPECT_NEAR(overlap.gpu_busy_microseconds, 20.0, 1e-9);
+  EXPECT_NEAR(overlap.cpu_stream_busy_microseconds, 100.0, 1e-9);
+  EXPECT_NEAR(overlap.overlapped_cpu_gpu_microseconds, 0.0, 1e-9);
+  EXPECT_NEAR(overlap.gpu_stalled_on_cpu_microseconds, 80.0, 1e-9);
+}
+
+void should_ignore_out_of_range_producer_positions_and_null_nodes() {
+  SyntheticMixedGraph graph;
+  graph.init_nodes(1, 0);
+  NodeTimeline null_node;
+  graph.run.gpu_timeline.nodes = {
+      make_gpu_node(&graph.run.timeline_graph.nodes[0], 10.0, 30.0, 0.0, {}),
+      make_cpu_node(&graph.run.timeline_graph.nodes[1], 10.0, 110.0),
+      make_gpu_node(&graph.run.timeline_graph.nodes[2], 110.0, 130.0, 80.0, {-1, 42, 1}),
+      null_node,
+  };
+  const MixedStreamOverlap overlap = analyze_mixed_stream_overlap(graph.run.gpu_timeline);
+  EXPECT_NEAR(overlap.gpu_stalled_on_cpu_microseconds, 80.0, 1e-9);
+  EXPECT_TRUE(!overlap.node_position_to_overlap[3].is_measured);
+}
+
 // --- negative ---
 
 void should_emit_null_mixed_overlap_for_pure_gpu_graphs() {
@@ -225,6 +275,8 @@ int main() {
       TEST_CASE(should_serialize_mixed_overlap_in_json_and_highlight_critical_cpu_nodes_in_html),
       TEST_CASE(should_measure_a_real_mixed_cpu_and_gpu_mlx_graph),
       TEST_CASE(should_not_count_stall_while_another_gpu_stream_keeps_the_gpu_busy),
+      TEST_CASE(should_compute_job_level_cpu_stall_in_per_stage_granularity),
+      TEST_CASE(should_ignore_out_of_range_producer_positions_and_null_nodes),
       TEST_CASE(should_emit_null_mixed_overlap_for_pure_gpu_graphs),
   });
 }

@@ -63,8 +63,6 @@ struct CRoundPayload {
   std::vector<int> seen_rounds;
 };
 
-int build_c_dummy(mlx_vector_array, void*) { return 1; }
-
 int build_c_for_round(mlx_vector_array fresh_outputs, int round_index, void* builder_payload) {
   auto* payload = static_cast<CRoundPayload*>(builder_payload);
   payload->seen_rounds.push_back(round_index);
@@ -140,8 +138,9 @@ void should_support_cold_memory_and_round_callback_through_c_api() {
   options.cold_memory = 1;
   options.build_graph_for_round = build_c_for_round;
   mlx_perf_job_summary summary{};
+  // Passing NULL for build_graph is valid when build_graph_for_round is supplied.
   const int status = mlx_perf_profile_to_measurements_with_options(
-      build_c_dummy, &payload, "c_cold", ".", "c_api_cold_memory", &options, &summary);
+      nullptr, &payload, "c_cold", ".", "c_api_cold_memory", &options, &summary);
   mlx_stream_free(payload.stream);
   EXPECT_TRUE(status == 0);
   EXPECT_TRUE(summary.executed_node_count > 0);
@@ -154,6 +153,14 @@ void should_support_cold_memory_and_round_callback_through_c_api() {
     }
   }
   EXPECT_TRUE(timed_round_count == JOB_WALL_SAMPLE_COUNT);
+
+  // When both build_graph and build_graph_for_round are NULL, the call must fail.
+  mlx_perf_profile_options empty_options{};
+  empty_options.struct_size = sizeof(mlx_perf_profile_options);
+  EXPECT_TRUE(mlx_perf_profile_to_measurements_with_options(
+                  nullptr, nullptr, "c_cold", ".", "c_api_cold_memory",
+                  &empty_options, nullptr) != 0);
+  EXPECT_TRUE(std::string(mlx_perf_last_error()).find("null argument") != std::string::npos);
 }
 
 // --- edge / boundary ---

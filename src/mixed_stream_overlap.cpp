@@ -15,6 +15,11 @@ struct TimeInterval {
   double finished_us = 0.0;
 };
 
+struct BusyIntervals {
+  std::vector<TimeInterval> gpu_busy;
+  std::vector<TimeInterval> cpu_busy;
+};
+
 std::vector<TimeInterval> merge_intervals(std::vector<TimeInterval> intervals) {
   intervals.erase(
       std::remove_if(intervals.begin(), intervals.end(),
@@ -29,16 +34,17 @@ std::vector<TimeInterval> merge_intervals(std::vector<TimeInterval> intervals) {
             [](const TimeInterval& left, const TimeInterval& right) {
               return left.started_us < right.started_us;
             });
-  std::vector<TimeInterval> merged;
-  merged.push_back(intervals.front());
-  for (std::size_t index = 1; index < intervals.size(); ++index) {
-    if (intervals[index].started_us <= merged.back().finished_us) {
-      merged.back().finished_us = std::max(merged.back().finished_us, intervals[index].finished_us);
+  std::vector<TimeInterval> merged_intervals;
+  merged_intervals.push_back(intervals.front());
+  for (std::size_t interval_index = 1; interval_index < intervals.size(); ++interval_index) {
+    if (intervals[interval_index].started_us <= merged_intervals.back().finished_us) {
+      merged_intervals.back().finished_us =
+          std::max(merged_intervals.back().finished_us, intervals[interval_index].finished_us);
     } else {
-      merged.push_back(intervals[index]);
+      merged_intervals.push_back(intervals[interval_index]);
     }
   }
-  return merged;
+  return merged_intervals;
 }
 
 double total_duration(const std::vector<TimeInterval>& disjoint_intervals) {
@@ -78,24 +84,24 @@ std::vector<TimeInterval> subtract_busy(const TimeInterval& window,
   if (window.finished_us <= window.started_us) {
     return idle_pieces;
   }
-  double cursor = window.started_us;
-  for (const TimeInterval& busy : busy_disjoint) {
-    if (busy.finished_us <= cursor) {
+  double idle_start_us = window.started_us;
+  for (const TimeInterval& busy_interval : busy_disjoint) {
+    if (busy_interval.finished_us <= idle_start_us) {
       continue;
     }
-    if (busy.started_us >= window.finished_us) {
+    if (busy_interval.started_us >= window.finished_us) {
       break;
     }
-    if (busy.started_us > cursor) {
-      idle_pieces.push_back({cursor, busy.started_us});
+    if (busy_interval.started_us > idle_start_us) {
+      idle_pieces.push_back({idle_start_us, busy_interval.started_us});
     }
-    cursor = std::max(cursor, busy.finished_us);
-    if (cursor >= window.finished_us) {
+    idle_start_us = std::max(idle_start_us, busy_interval.finished_us);
+    if (idle_start_us >= window.finished_us) {
       break;
     }
   }
-  if (cursor < window.finished_us) {
-    idle_pieces.push_back({cursor, window.finished_us});
+  if (idle_start_us < window.finished_us) {
+    idle_pieces.push_back({idle_start_us, window.finished_us});
   }
   return idle_pieces;
 }
@@ -123,96 +129,125 @@ TimeInterval dependency_wait_window(const NodeTimestamps& timestamps,
   return {started_us, started_us + breakdown.wait_on_dependency_microseconds};
 }
 
-} // namespace
+bool is_gpu_stream(const std::unordered_map<int, bool>& stream_index_to_is_gpu,
+                   int stream_index) {
+  const auto stream_entry = stream_index_to_is_gpu.find(stream_index);
+  return stream_entry != stream_index_to_is_gpu.end() && stream_entry->second;
+}
 
-MixedStreamOverlap analyze_mixed_stream_overlap(const GpuTimeline& gpu_timeline) {
-  MixedStreamOverlap overlap;
-  overlap.node_position_to_overlap.resize(gpu_timeline.nodes.size());
+bool is_cpu_stream(const std::unordered_map<int, bool>& stream_index_to_is_gpu,
+                   int stream_index) {
+  const auto stream_entry = stream_index_to_is_gpu.find(stream_index);
+  return stream_entry != stream_index_to_is_gpu.end() && !stream_entry->second;
+}
 
+std::unordered_map<int, bool> build_stream_device_map(const GpuTimeline& gpu_timeline,
+                                                      MixedStreamOverlap& overlap) {
   std::unordered_map<int, bool> stream_index_to_is_gpu;
-  for (const StreamTimeline& stream : gpu_timeline.streams) {
-    stream_index_to_is_gpu[stream.stream_index] = stream.is_gpu;
-    overlap.has_gpu_stream = overlap.has_gpu_stream || stream.is_gpu;
-    overlap.has_cpu_stream = overlap.has_cpu_stream || !stream.is_gpu;
+  for (const StreamTimeline& stream_timeline : gpu_timeline.streams) {
+    stream_index_to_is_gpu[stream_timeline.stream_index] = stream_timeline.is_gpu;
+    overlap.has_gpu_stream = overlap.has_gpu_stream || stream_timeline.is_gpu;
+    overlap.has_cpu_stream = overlap.has_cpu_stream || !stream_timeline.is_gpu;
   }
-  if (!overlap.is_mixed()) {
-    return overlap;
-  }
+  return stream_index_to_is_gpu;
+}
 
+BusyIntervals collect_busy_intervals(
+    const GpuTimeline& gpu_timeline,
+    const std::unordered_map<int, bool>& stream_index_to_is_gpu) {
   std::vector<TimeInterval> gpu_intervals;
   std::vector<TimeInterval> cpu_intervals;
-  const std::vector<TimedUnit> timed_units = collect_timed_units(gpu_timeline);
-  for (const TimedUnit& timed_unit : timed_units) {
-    const auto stream_entry = stream_index_to_is_gpu.find(timed_unit.stream_index);
-    const bool is_gpu = stream_entry != stream_index_to_is_gpu.end() && stream_entry->second;
-    const TimeInterval active =
-        compute_active_window(*timed_unit.timestamps, *timed_unit.breakdown, is_gpu);
-    if (active.finished_us > active.started_us) {
-      (is_gpu ? gpu_intervals : cpu_intervals).push_back(active);
+  for (const TimedUnit& timed_unit : collect_timed_units(gpu_timeline)) {
+    const bool on_gpu = is_gpu_stream(stream_index_to_is_gpu, timed_unit.stream_index);
+    const TimeInterval active_window =
+        compute_active_window(*timed_unit.timestamps, *timed_unit.breakdown, on_gpu);
+    if (active_window.finished_us > active_window.started_us) {
+      (on_gpu ? gpu_intervals : cpu_intervals).push_back(active_window);
     }
   }
-  const std::vector<TimeInterval> gpu_busy = merge_intervals(std::move(gpu_intervals));
-  const std::vector<TimeInterval> cpu_busy = merge_intervals(std::move(cpu_intervals));
-  overlap.gpu_busy_microseconds = total_duration(gpu_busy);
-  overlap.cpu_stream_busy_microseconds = total_duration(cpu_busy);
-  overlap.overlapped_cpu_gpu_microseconds = intersection_duration(gpu_busy, cpu_busy);
+  return {merge_intervals(std::move(gpu_intervals)),
+          merge_intervals(std::move(cpu_intervals))};
+}
 
-  if (gpu_timeline.granularity != TimelineGranularity::per_node) {
-    // Per-stage mode: compute job-level GPU stall on CPU-stream stages.
-    std::vector<TimeInterval> job_stall_intervals;
-    for (const StageTimeline& consumer : gpu_timeline.stages) {
-      const auto stream_entry = stream_index_to_is_gpu.find(consumer.stream_index);
-      if (stream_entry == stream_index_to_is_gpu.end() || !stream_entry->second ||
-          consumer.breakdown.wait_on_dependency_microseconds <= 0.0) {
-        continue;
-      }
-      const TimeInterval wait_window =
-          dependency_wait_window(consumer.timestamps, consumer.breakdown);
-      for (const int producer_pos : consumer.cross_stream_producer_stage_positions) {
-        const StageTimeline& producer = gpu_timeline.stages[static_cast<std::size_t>(producer_pos)];
-        const auto prod_stream = stream_index_to_is_gpu.find(producer.stream_index);
-        if (prod_stream != stream_index_to_is_gpu.end() && !prod_stream->second) {
-          const TimeInterval prod_window =
-              compute_active_window(producer.timestamps, producer.breakdown, false);
-          const TimeInterval stall_slice{wait_window.started_us,
-                                         std::min(wait_window.finished_us, prod_window.finished_us)};
-          for (const TimeInterval& idle_piece : subtract_busy(stall_slice, gpu_busy)) {
-            job_stall_intervals.push_back(idle_piece);
-          }
-        }
-      }
-    }
-    overlap.gpu_stalled_on_cpu_microseconds =
-        total_duration(merge_intervals(std::move(job_stall_intervals)));
-    return overlap;
-  }
-
-  std::vector<TimeInterval> node_active_windows(gpu_timeline.nodes.size());
-  for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
-    const NodeTimeline& node_timeline = gpu_timeline.nodes[position];
-    const auto stream_entry = stream_index_to_is_gpu.find(node_timeline.node->stream_index);
-    const bool is_gpu = stream_entry != stream_index_to_is_gpu.end() && stream_entry->second;
-    node_active_windows[position] =
-        compute_active_window(node_timeline.timestamps, node_timeline.breakdown, is_gpu);
-    if (!is_gpu) {
-      overlap.node_position_to_overlap[position].is_measured = true;
-      overlap.node_position_to_overlap[position].overlapped_with_gpu_microseconds =
-          intersection_duration(gpu_busy, {node_active_windows[position]});
-    }
-  }
-
-  std::vector<std::vector<TimeInterval>> cpu_node_stall_intervals(gpu_timeline.nodes.size());
+double compute_stage_gpu_stall_on_cpu(
+    const GpuTimeline& gpu_timeline,
+    const std::unordered_map<int, bool>& stream_index_to_is_gpu,
+    const std::vector<TimeInterval>& gpu_busy) {
   std::vector<TimeInterval> job_stall_intervals;
-  for (const NodeTimeline& consumer : gpu_timeline.nodes) {
-    const auto consumer_stream = stream_index_to_is_gpu.find(consumer.node->stream_index);
-    if (consumer_stream == stream_index_to_is_gpu.end() || !consumer_stream->second ||
+  for (const StageTimeline& consumer : gpu_timeline.stages) {
+    if (!is_gpu_stream(stream_index_to_is_gpu, consumer.stream_index) ||
         consumer.breakdown.wait_on_dependency_microseconds <= 0.0) {
       continue;
     }
     const TimeInterval wait_window =
         dependency_wait_window(consumer.timestamps, consumer.breakdown);
-    for (const int producer_pos : consumer.cross_stream_producer_positions) {
-      const auto producer_index = static_cast<std::size_t>(producer_pos);
+    for (const int producer_position : consumer.cross_stream_producer_stage_positions) {
+      if (producer_position < 0 ||
+          static_cast<std::size_t>(producer_position) >= gpu_timeline.stages.size()) {
+        continue;
+      }
+      const StageTimeline& producer =
+          gpu_timeline.stages[static_cast<std::size_t>(producer_position)];
+      if (!is_cpu_stream(stream_index_to_is_gpu, producer.stream_index)) {
+        continue;
+      }
+      const TimeInterval producer_window =
+          compute_active_window(producer.timestamps, producer.breakdown, false);
+      const TimeInterval stall_slice{
+          wait_window.started_us, std::min(wait_window.finished_us, producer_window.finished_us)};
+      for (const TimeInterval& idle_piece : subtract_busy(stall_slice, gpu_busy)) {
+        job_stall_intervals.push_back(idle_piece);
+      }
+    }
+  }
+  return total_duration(merge_intervals(std::move(job_stall_intervals)));
+}
+
+std::vector<TimeInterval> measure_node_windows_and_overlap(
+    const GpuTimeline& gpu_timeline,
+    const std::unordered_map<int, bool>& stream_index_to_is_gpu,
+    const std::vector<TimeInterval>& gpu_busy,
+    MixedStreamOverlap& overlap) {
+  std::vector<TimeInterval> node_active_windows(gpu_timeline.nodes.size());
+  for (std::size_t node_position = 0; node_position < gpu_timeline.nodes.size(); ++node_position) {
+    const NodeTimeline& node_timeline = gpu_timeline.nodes[node_position];
+    if (node_timeline.node == nullptr) {
+      continue;
+    }
+    const bool on_gpu = is_gpu_stream(stream_index_to_is_gpu, node_timeline.node->stream_index);
+    node_active_windows[node_position] =
+        compute_active_window(node_timeline.timestamps, node_timeline.breakdown, on_gpu);
+    if (!on_gpu) {
+      overlap.node_position_to_overlap[node_position].is_measured = true;
+      overlap.node_position_to_overlap[node_position].overlapped_with_gpu_microseconds =
+          intersection_duration(gpu_busy, {node_active_windows[node_position]});
+    }
+  }
+  return node_active_windows;
+}
+
+void attribute_node_cpu_stalls(
+    const GpuTimeline& gpu_timeline,
+    const std::unordered_map<int, bool>& stream_index_to_is_gpu,
+    const std::vector<TimeInterval>& gpu_busy,
+    const std::vector<TimeInterval>& node_active_windows,
+    MixedStreamOverlap& overlap) {
+  std::vector<std::vector<TimeInterval>> cpu_node_stall_intervals(gpu_timeline.nodes.size());
+  std::vector<TimeInterval> job_stall_intervals;
+  for (const NodeTimeline& consumer : gpu_timeline.nodes) {
+    if (consumer.node == nullptr ||
+        !is_gpu_stream(stream_index_to_is_gpu, consumer.node->stream_index) ||
+        consumer.breakdown.wait_on_dependency_microseconds <= 0.0) {
+      continue;
+    }
+    const TimeInterval wait_window =
+        dependency_wait_window(consumer.timestamps, consumer.breakdown);
+    for (const int producer_position : consumer.cross_stream_producer_positions) {
+      if (producer_position < 0 ||
+          static_cast<std::size_t>(producer_position) >= gpu_timeline.nodes.size()) {
+        continue;
+      }
+      const auto producer_index = static_cast<std::size_t>(producer_position);
       if (!overlap.node_position_to_overlap[producer_index].is_measured) {
         continue;
       }
@@ -231,12 +266,38 @@ MixedStreamOverlap analyze_mixed_stream_overlap(const GpuTimeline& gpu_timeline)
   }
   overlap.gpu_stalled_on_cpu_microseconds =
       total_duration(merge_intervals(std::move(job_stall_intervals)));
-  for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
-    if (overlap.node_position_to_overlap[position].is_measured) {
-      overlap.node_position_to_overlap[position].critical_path_gpu_stall_microseconds =
-          total_duration(merge_intervals(std::move(cpu_node_stall_intervals[position])));
+  for (std::size_t node_position = 0; node_position < gpu_timeline.nodes.size(); ++node_position) {
+    if (overlap.node_position_to_overlap[node_position].is_measured) {
+      overlap.node_position_to_overlap[node_position].critical_path_gpu_stall_microseconds =
+          total_duration(merge_intervals(std::move(cpu_node_stall_intervals[node_position])));
     }
   }
+}
+
+} // namespace
+
+MixedStreamOverlap analyze_mixed_stream_overlap(const GpuTimeline& gpu_timeline) {
+  MixedStreamOverlap overlap;
+  overlap.node_position_to_overlap.resize(gpu_timeline.nodes.size());
+  const auto stream_index_to_is_gpu = build_stream_device_map(gpu_timeline, overlap);
+  if (!overlap.is_mixed()) {
+    return overlap;
+  }
+  const BusyIntervals busy_intervals =
+      collect_busy_intervals(gpu_timeline, stream_index_to_is_gpu);
+  overlap.gpu_busy_microseconds = total_duration(busy_intervals.gpu_busy);
+  overlap.cpu_stream_busy_microseconds = total_duration(busy_intervals.cpu_busy);
+  overlap.overlapped_cpu_gpu_microseconds =
+      intersection_duration(busy_intervals.gpu_busy, busy_intervals.cpu_busy);
+  if (gpu_timeline.granularity != TimelineGranularity::per_node) {
+    overlap.gpu_stalled_on_cpu_microseconds = compute_stage_gpu_stall_on_cpu(
+        gpu_timeline, stream_index_to_is_gpu, busy_intervals.gpu_busy);
+    return overlap;
+  }
+  const std::vector<TimeInterval> node_active_windows = measure_node_windows_and_overlap(
+      gpu_timeline, stream_index_to_is_gpu, busy_intervals.gpu_busy, overlap);
+  attribute_node_cpu_stalls(gpu_timeline, stream_index_to_is_gpu, busy_intervals.gpu_busy,
+                            node_active_windows, overlap);
   return overlap;
 }
 

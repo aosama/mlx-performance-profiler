@@ -1,20 +1,19 @@
 #include "mlx_perf/mlx_perf_c_api.h"
 
+#include "c_api_graph_bridge.h"
 #include "c_api_support.h"
-#include "graph_factory.h"
 #include "console_output.h"
+#include "dispatch_recorder.h"
 #include "graph_build_timer.h"
 #include "graph_model.h"
 #include "json_writer.h"
 #include "measurement_document.h"
 #include "measurement_file.h"
+#include "measurement_session.h"
 #include "paired_measurement.h"
 #include "report_bundle.h"
-#include "text_format.h"
-#include "measurement_session.h"
-#include "mlx_c_interop.h"
 #include "report_writer.h"
-#include "dispatch_recorder.h"
+#include "text_format.h"
 
 #include <exception>
 #include <initializer_list>
@@ -24,54 +23,6 @@
 namespace {
 
 using namespace mlx_perf;
-
-// Adapts the C callback to the GraphFactory seam the measurement uses: a new
-// MLX-C vector per call, filled by the caller, read, then freed here.
-class CallbackGraphFactory final : public GraphFactory {
- public:
-  CallbackGraphFactory(mlx_perf_build_graph_fn build_graph, void* builder_payload,
-                       mlx_perf_build_graph_for_round_fn build_graph_for_round = nullptr)
-      : build_graph_(build_graph),
-        build_graph_for_round_(build_graph_for_round),
-        builder_payload_(builder_payload) {}
-
-  std::vector<mlx::core::array> build_fresh_graph() const override {
-    return build_with_round_index(-1);
-  }
-
-  std::vector<mlx::core::array> build_fresh_graph_for_round(int round_index) const override {
-    return build_with_round_index(round_index);
-  }
-
- private:
-  std::vector<mlx::core::array> build_with_round_index(int round_index) const {
-    mlx_vector_array fresh_outputs = mlx_vector_array_new();
-    const int callback_status = build_graph_for_round_ != nullptr
-        ? build_graph_for_round_(fresh_outputs, round_index, builder_payload_)
-        : build_graph_(fresh_outputs, builder_payload_);
-    if (callback_status != 0) {
-      mlx_vector_array_free(fresh_outputs);
-      throw std::runtime_error("build_graph callback returned " +
-                               std::to_string(callback_status));
-    }
-    std::vector<mlx::core::array> output_nodes;
-    try {
-      output_nodes = read_mlx_c_vector(fresh_outputs);
-    } catch (...) {
-      mlx_vector_array_free(fresh_outputs);
-      throw;
-    }
-    mlx_vector_array_free(fresh_outputs);
-    if (output_nodes.empty()) {
-      throw std::runtime_error("build_graph callback produced no outputs");
-    }
-    return output_nodes;
-  }
-
-  mlx_perf_build_graph_fn build_graph_;
-  mlx_perf_build_graph_for_round_fn build_graph_for_round_;
-  void* builder_payload_;
-};
 
 void fill_summary(const VariantMeasurement& variant_measurement,
                   mlx_perf_job_summary& summary) {
@@ -89,83 +40,16 @@ void fill_summary(const VariantMeasurement& variant_measurement,
   summary.stream_count = static_cast<int>(gpu_timeline.streams.size());
 }
 
-// The callback and the strings of a single-job entry point.
-void require_arguments(mlx_perf_build_graph_fn build_graph,
-                       std::initializer_list<const char*> required_strings,
-                       const char* entry_point_name) {
-  if (build_graph == nullptr) {
-    throw std::invalid_argument(std::string(entry_point_name) + ": null argument");
-  }
-  require_strings(required_strings, entry_point_name);
-}
-
-struct CKernelWorkCallbackBridge {
-  mlx_perf_kernel_work_fn callback = nullptr;
-  void* payload = nullptr;
-};
-
-KernelWorkDeclaration convert_c_work_declaration(
-    const mlx_perf_kernel_work_declaration& c_declaration,
-    bool requires_name,
-    const char* entry_point_name) {
-  KernelWorkDeclaration declaration;
-  if (c_declaration.kernel_name != nullptr) {
-    declaration.kernel_name = c_declaration.kernel_name;
-  }
-  if (requires_name && declaration.kernel_name.empty()) {
-    throw std::invalid_argument(std::string(entry_point_name) +
-                                ": empty kernel_name in work declaration");
-  }
-  declaration.has_bytes_read = c_declaration.has_bytes_read != 0;
-  declaration.bytes_read = c_declaration.bytes_read;
-  declaration.has_bytes_written = c_declaration.has_bytes_written != 0;
-  declaration.bytes_written = c_declaration.bytes_written;
-  declaration.has_arithmetic_operations = c_declaration.has_arithmetic_operations != 0;
-  declaration.arithmetic_operations = c_declaration.arithmetic_operations;
-  validate_kernel_work_declaration(declaration);
-  return declaration;
-}
-
-bool invoke_c_kernel_work_callback(const GraphNode& graph_node,
-                                   KernelWorkDeclaration& declaration_out,
-                                   void* bridge_payload) {
-  const auto* bridge = static_cast<const CKernelWorkCallbackBridge*>(bridge_payload);
-  mlx_perf_kernel_work_declaration c_declaration{};
-  const int* shape_data =
-      graph_node.shape_dimensions.empty() ? nullptr : graph_node.shape_dimensions.data();
-  const int provided = bridge->callback(graph_node.kernel_name.c_str(), shape_data,
-                                        graph_node.shape_dimensions.size(),
-                                        &c_declaration, bridge->payload);
-  if (provided == 0) {
-    return false;
-  }
-  declaration_out = convert_c_work_declaration(c_declaration, false, "kernel_work_callback");
-  return true;
-}
-
-CustomKernelWorkTable build_custom_kernel_work_table(
-    const mlx_perf_kernel_work_declaration* declarations,
-    std::size_t declaration_count,
-    mlx_perf_kernel_work_fn callback,
-    void* callback_payload,
-    CKernelWorkCallbackBridge& callback_bridge,
-    const char* entry_point_name) {
-  CustomKernelWorkTable work_table;
-  if (declaration_count > 0 && declarations == nullptr) {
-    throw std::invalid_argument(std::string(entry_point_name) +
-                                ": null kernel_work_declarations");
-  }
-  for (std::size_t declaration_index = 0; declaration_index < declaration_count;
-       ++declaration_index) {
-    work_table.declarations.push_back(
-        convert_c_work_declaration(declarations[declaration_index], true, entry_point_name));
-  }
-  if (callback != nullptr) {
-    callback_bridge = {callback, callback_payload};
-    work_table.lookup_callback = invoke_c_kernel_work_callback;
-    work_table.callback_payload = &callback_bridge;
-  }
-  return work_table;
+TimelineOptions build_profile_timeline_options(const mlx_perf_profile_options& parsed_options,
+                                               CKernelWorkCallbackBridge& callback_bridge,
+                                               const char* entry_point_name) {
+  TimelineOptions timeline_options;
+  timeline_options.cold_memory = parsed_options.cold_memory != 0;
+  timeline_options.custom_kernel_work = build_custom_kernel_work_table(
+      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
+      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
+      callback_bridge, entry_point_name);
+  return timeline_options;
 }
 
 // Both entry points measure the same way. The stream-discovery build is
@@ -203,17 +87,13 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
                        const char* output_directory, const char* report_file_base,
                        const mlx_perf_profile_options* options,
                        mlx_perf_job_summary* summary, const char* entry_point_name) {
-  require_arguments(build_graph,
-                    {variant_name, report_title, output_directory, report_file_base},
-                    entry_point_name);
+  require_strings({variant_name, report_title, output_directory, report_file_base},
+                  entry_point_name);
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
+  require_graph_builder(build_graph, parsed_options.build_graph_for_round, entry_point_name);
   CKernelWorkCallbackBridge callback_bridge;
-  TimelineOptions timeline_options;
-  timeline_options.cold_memory = parsed_options.cold_memory != 0;
-  timeline_options.custom_kernel_work = build_custom_kernel_work_table(
-      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
-      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
-      callback_bridge, entry_point_name);
+  const TimelineOptions timeline_options =
+      build_profile_timeline_options(parsed_options, callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement = measure_callback_job(
       build_graph, builder_payload, variant_name, timeline_options,
       parsed_options.build_graph_for_round);
@@ -239,16 +119,12 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
                              const char* measurements_file_base,
                              const mlx_perf_profile_options* options,
                              mlx_perf_job_summary* summary, const char* entry_point_name) {
-  require_arguments(build_graph, {variant_name, output_directory, measurements_file_base},
-                    entry_point_name);
+  require_strings({variant_name, output_directory, measurements_file_base}, entry_point_name);
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
+  require_graph_builder(build_graph, parsed_options.build_graph_for_round, entry_point_name);
   CKernelWorkCallbackBridge callback_bridge;
-  TimelineOptions timeline_options;
-  timeline_options.cold_memory = parsed_options.cold_memory != 0;
-  timeline_options.custom_kernel_work = build_custom_kernel_work_table(
-      parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
-      parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
-      callback_bridge, entry_point_name);
+  const TimelineOptions timeline_options =
+      build_profile_timeline_options(parsed_options, callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement = measure_callback_job(
       build_graph, builder_payload, variant_name, timeline_options,
       parsed_options.build_graph_for_round);
@@ -260,15 +136,19 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
 
 // Variant names become file names (<base>_<name>.html), so an empty name, a
 // '/', or two equal names would write files that collide or go astray.
-void require_comparable_variants(const mlx_perf_variant* baseline,
-                                 const mlx_perf_variant* candidate,
-                                 const char* entry_point_name) {
+void require_comparable_variants(
+    const mlx_perf_variant* baseline, const mlx_perf_variant* candidate,
+    mlx_perf_build_graph_for_round_fn baseline_build_for_round,
+    mlx_perf_build_graph_for_round_fn candidate_build_for_round,
+    const char* entry_point_name) {
   if (baseline == nullptr || candidate == nullptr) {
     throw std::invalid_argument(std::string(entry_point_name) + ": null variant");
   }
-  for (const mlx_perf_variant* compared_variant : {baseline, candidate}) {
-    require_arguments(compared_variant->build_graph, {compared_variant->variant_name},
-                      entry_point_name);
+  const std::pair<const mlx_perf_variant*, mlx_perf_build_graph_for_round_fn> variants[] = {
+      {baseline, baseline_build_for_round}, {candidate, candidate_build_for_round}};
+  for (const auto& [compared_variant, build_for_round] : variants) {
+    require_strings({compared_variant->variant_name}, entry_point_name);
+    require_graph_builder(compared_variant->build_graph, build_for_round, entry_point_name);
     const std::string variant_name = compared_variant->variant_name;
     if (variant_name.empty() || variant_name.find('/') != std::string::npos) {
       throw std::invalid_argument(std::string(entry_point_name) + ": variant name \"" +
@@ -317,9 +197,13 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
                        const char* report_title, const char* output_directory,
                        const char* report_file_base, const mlx_perf_compare_options* options,
                        mlx_perf_comparison_summary* summary, const char* entry_point_name) {
-  require_comparable_variants(baseline, candidate, entry_point_name);
+  if (baseline == nullptr || candidate == nullptr) {
+    throw std::invalid_argument(std::string(entry_point_name) + ": null variant");
+  }
   require_strings({report_title, output_directory, report_file_base}, entry_point_name);
   const mlx_perf_compare_options parsed_options = read_c_options(options, entry_point_name);
+  require_comparable_variants(baseline, candidate, parsed_options.baseline_build_graph_for_round,
+                              parsed_options.candidate_build_graph_for_round, entry_point_name);
   CKernelWorkCallbackBridge callback_bridge;
   PairOptions pair_options;
   pair_options.comparison_kind = parsed_options.allow_different_outputs != 0

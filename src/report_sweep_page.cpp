@@ -20,9 +20,9 @@ std::string format_ratio(double current_value, double reference_value) {
   if (reference_value <= 0.0) {
     return "—";
   }
-  char formatted[24];
-  std::snprintf(formatted, sizeof(formatted), "%.2f×", current_value / reference_value);
-  return formatted;
+  char formatted_ratio[24];
+  std::snprintf(formatted_ratio, sizeof(formatted_ratio), "%.2f×", current_value / reference_value);
+  return formatted_ratio;
 }
 
 std::string format_signed_us(double delta_us) {
@@ -30,9 +30,9 @@ std::string format_signed_us(double delta_us) {
 }
 
 std::string format_share_percent(double share) {
-  char formatted[24];
-  std::snprintf(formatted, sizeof(formatted), "%.0f%%", share * 100.0);
-  return formatted;
+  char formatted_share[24];
+  std::snprintf(formatted_share, sizeof(formatted_share), "%.0f%%", share * 100.0);
+  return formatted_share;
 }
 
 std::string render_limit_badge(WorkLimit work_limit) {
@@ -66,50 +66,56 @@ std::string render_scaling_chart_svg(const SweepMeasurement& sweep_measurement) 
   const int svg_width = LEFT_MARGIN + BAR_AREA_WIDTH + RIGHT_MARGIN;
   const int svg_height = TOP_MARGIN + static_cast<int>(sweep_measurement.points.size()) * ROW_HEIGHT + 16;
 
-  std::ostringstream svg;
-  svg << "<svg class=\"sweep-chart\" viewBox=\"0 0 " << svg_width << " " << svg_height
-      << "\" width=\"" << svg_width << "\" height=\"" << svg_height
-      << "\" role=\"img\" aria-label=\"Scaling sweep chart\">";
-  for (std::size_t index = 0; index < sweep_measurement.points.size(); ++index) {
-    const SweepPointMeasurement& point = sweep_measurement.points[index];
-    const int row_y = TOP_MARGIN + static_cast<int>(index) * ROW_HEIGHT;
+  std::ostringstream chart_svg;
+  chart_svg << "<svg class=\"sweep-chart\" viewBox=\"0 0 " << svg_width << " " << svg_height
+            << "\" width=\"" << svg_width << "\" height=\"" << svg_height
+            << "\" role=\"img\" aria-label=\"Scaling sweep chart\">";
+  for (std::size_t point_index = 0; point_index < sweep_measurement.points.size(); ++point_index) {
+    const SweepPointMeasurement& point = sweep_measurement.points[point_index];
+    const int row_y = TOP_MARGIN + static_cast<int>(point_index) * ROW_HEIGHT;
     const double wall_width = point.job_wall_summary.median / max_us * BAR_AREA_WIDTH;
     const double gpu_width = point.gpu_span_summary.median / max_us * BAR_AREA_WIDTH;
     const double min_x = LEFT_MARGIN + point.job_wall_summary.minimum / max_us * BAR_AREA_WIDTH;
     const double max_x = LEFT_MARGIN + point.job_wall_summary.maximum / max_us * BAR_AREA_WIDTH;
-    svg << "<text x=\"" << (LEFT_MARGIN - 8) << "\" y=\"" << (row_y + 15)
-        << "\" text-anchor=\"end\" fill=\"var(--ink)\" font-size=\"12\">"
-        << escape_html_text(point.point_name) << "</text>"
-        << "<rect x=\"" << LEFT_MARGIN << "\" y=\"" << (row_y + 2) << "\" width=\""
-        << std::max(1.0, wall_width) << "\" height=\"16\" rx=\"3\" fill=\"var(--slice-queued)\" opacity=\"0.85\"/>"
-        << "<rect x=\"" << LEFT_MARGIN << "\" y=\"" << (row_y + 20) << "\" width=\""
-        << std::max(1.0, gpu_width) << "\" height=\"6\" rx=\"2\" fill=\"var(--slice-compute)\"/>"
-        << "<line x1=\"" << min_x << "\" y1=\"" << (row_y + 10) << "\" x2=\"" << max_x
-        << "\" y2=\"" << (row_y + 10) << "\" stroke=\"var(--ink)\" stroke-width=\"1.2\"/>"
-        << "<text x=\"" << (LEFT_MARGIN + std::max(wall_width, max_x - LEFT_MARGIN) + 8)
-        << "\" y=\"" << (row_y + 15) << "\" fill=\"var(--muted)\" font-size=\"11\">"
-        << escape_html_text(format_microseconds(point.job_wall_summary.median)) << "</text>";
+    chart_svg << "<text x=\"" << (LEFT_MARGIN - 8) << "\" y=\"" << (row_y + 15)
+              << "\" text-anchor=\"end\" fill=\"var(--ink)\" font-size=\"12\">"
+              << escape_html_text(point.point_name) << "</text>"
+              << "<rect x=\"" << LEFT_MARGIN << "\" y=\"" << (row_y + 2) << "\" width=\""
+              << std::max(1.0, wall_width)
+              << "\" height=\"16\" rx=\"3\" fill=\"var(--slice-queued)\" opacity=\"0.85\"/>"
+              << "<rect x=\"" << LEFT_MARGIN << "\" y=\"" << (row_y + 20) << "\" width=\""
+              << std::max(1.0, gpu_width)
+              << "\" height=\"6\" rx=\"2\" fill=\"var(--slice-compute)\"/>"
+              << "<line x1=\"" << min_x << "\" y1=\"" << (row_y + 10) << "\" x2=\"" << max_x
+              << "\" y2=\"" << (row_y + 10) << "\" stroke=\"var(--ink)\" stroke-width=\"1.2\"/>"
+              << "<text x=\"" << (LEFT_MARGIN + std::max(wall_width, max_x - LEFT_MARGIN) + 8)
+              << "\" y=\"" << (row_y + 15) << "\" fill=\"var(--muted)\" font-size=\"11\">"
+              << escape_html_text(format_microseconds(point.job_wall_summary.median)) << "</text>";
   }
-  svg << "</svg>";
-  return svg.str();
+  chart_svg << "</svg>";
+  return chart_svg.str();
 }
 
-std::string render_point_row(const SweepMeasurement& sweep_measurement, std::size_t index) {
-  const SweepPointMeasurement& point = sweep_measurement.points[index];
+std::string render_point_row(const SweepMeasurement& sweep_measurement, std::size_t point_index) {
+  if (point_index >= sweep_measurement.points.size()) {
+    return "";
+  }
+  const SweepPointMeasurement& point = sweep_measurement.points[point_index];
   const SweepPointMeasurement& baseline = sweep_measurement.points.front();
   const double delta_baseline = point.job_wall_summary.median - baseline.job_wall_summary.median;
-  const std::string vs_baseline_text = index == 0
+  const std::string vs_baseline_text = point_index == 0
       ? "baseline"
       : format_signed_us(delta_baseline) + " (" +
             format_ratio(point.job_wall_summary.median, baseline.job_wall_summary.median) + ")";
   std::string vs_previous_cell = "<td class=\"number\" data-sort-value=\"0\">—</td>";
-  if (index > 0) {
-    const SweepPointMeasurement& previous = sweep_measurement.points[index - 1];
-    const double delta_prev = point.job_wall_summary.median - previous.job_wall_summary.median;
+  if (point_index > 0) {
+    const SweepPointMeasurement& previous = sweep_measurement.points[point_index - 1];
+    const double delta_from_previous_us =
+        point.job_wall_summary.median - previous.job_wall_summary.median;
     vs_previous_cell = render_number_cell(
-        delta_prev, format_signed_us(delta_prev) + " (" +
-                        format_ratio(point.job_wall_summary.median,
-                                     previous.job_wall_summary.median) + ")");
+        delta_from_previous_us,
+        format_signed_us(delta_from_previous_us) + " (" +
+            format_ratio(point.job_wall_summary.median, previous.job_wall_summary.median) + ")");
   }
   const WorkJudgement& judgement = point.aggregate_work_judgement;
   std::ostringstream row_html;
@@ -139,31 +145,31 @@ std::string render_point_row(const SweepMeasurement& sweep_measurement, std::siz
 
 std::string build_sweep_document(const std::string& page_title,
                                  const SweepMeasurement& sweep_measurement) {
-  std::ostringstream html;
-  html << "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
-       << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-       << "<title>" << escape_html_text(page_title) << "</title><style>"
-       << report_stylesheet() << "</style></head><body><header><h1>"
-       << escape_html_text(page_title) << "</h1><p>N-way interleaved scaling sweep ("
-       << sweep_measurement.points.size() << " points, " << sweep_measurement.round_count
-       << " rotated rounds)</p></header>"
-       << "<section id=\"scaling-chart\"><h2>Scaling curve</h2>"
-       << "<p class=\"note\">Blue bar = median uninstrumented job wall with min–max whiskers;"
-       << " green bar = median GPU span. Every round visits all points in rotated order to"
-       << " spread thermal drift evenly.</p><div class=\"gantt-wrap\">"
-       << render_scaling_chart_svg(sweep_measurement) << "</div></section>"
-       << "<section id=\"scaling-table\"><h2>Scaling summary</h2>"
-       << "<div class=\"table-wrap\"><table class=\"sortable\"><thead><tr>"
-       << "<th>Point</th><th>Job wall median (IQR)</th><th>GPU span median</th>"
-       << "<th>Host submission</th><th>vs. baseline</th><th>vs. previous (marginal)</th>"
-       << "<th>Data share</th><th>Arith. share</th><th>Limit</th>"
-       << "</tr></thead><tbody>";
-  for (std::size_t index = 0; index < sweep_measurement.points.size(); ++index) {
-    html << render_point_row(sweep_measurement, index);
+  std::ostringstream page_html;
+  page_html << "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+            << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            << "<title>" << escape_html_text(page_title) << "</title><style>"
+            << report_stylesheet() << "</style></head><body><header><h1>"
+            << escape_html_text(page_title) << "</h1><p>N-way interleaved scaling sweep ("
+            << sweep_measurement.points.size() << " points, " << sweep_measurement.round_count
+            << " rotated rounds)</p></header>"
+            << "<section id=\"scaling-chart\"><h2>Scaling curve</h2>"
+            << "<p class=\"note\">Blue bar = median uninstrumented job wall with min–max whiskers;"
+            << " green bar = median GPU span. Every round visits all points in rotated order to"
+            << " spread thermal drift evenly.</p><div class=\"gantt-wrap\">"
+            << render_scaling_chart_svg(sweep_measurement) << "</div></section>"
+            << "<section id=\"scaling-table\"><h2>Scaling summary</h2>"
+            << "<div class=\"table-wrap\"><table class=\"sortable\"><thead><tr>"
+            << "<th>Point</th><th>Job wall median (IQR)</th><th>GPU span median</th>"
+            << "<th>Host submission</th><th>vs. baseline</th><th>vs. previous (marginal)</th>"
+            << "<th>Data share</th><th>Arith. share</th><th>Limit</th>"
+            << "</tr></thead><tbody>";
+  for (std::size_t point_index = 0; point_index < sweep_measurement.points.size(); ++point_index) {
+    page_html << render_point_row(sweep_measurement, point_index);
   }
-  html << "</tbody></table></div></section><script>" << report_sort_script()
-       << "</script></body></html>\n";
-  return html.str();
+  page_html << "</tbody></table></div></section><script>" << report_sort_script()
+            << "</script></body></html>\n";
+  return page_html.str();
 }
 
 bool write_sweep_report_files(const std::string& page_title,

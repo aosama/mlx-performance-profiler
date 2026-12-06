@@ -174,6 +174,7 @@ add_library(mlx_perf STATIC
     src/console_output.cpp
     src/mlx_c_interop.cpp
     src/c_api_support.cpp
+    src/c_api_graph_bridge.cpp
     src/mlx_perf_c_api.cpp
     src/mlx_perf_c_api_procedures.cpp
     src/mlx_perf_c_api_sweeps.cpp

@@ -180,6 +180,16 @@ void should_render_zero_baseline_and_hostile_names_safely() {
   EXPECT_TRUE(html.find("<bad>") == std::string::npos);
 }
 
+void should_handle_negative_round_index_and_empty_sweep_safely() {
+  EXPECT_TRUE(sweep_visit_order_for_round(-1, 4).empty());
+  EXPECT_TRUE(sweep_visit_order_for_round(0, 0).empty());
+  const SweepMeasurement empty_sweep;
+  const JsonValue empty_record = parse_json(write_json(build_sweep_record(empty_sweep)));
+  EXPECT_TRUE(empty_record.at("points").as_array().empty());
+  const std::string empty_html = build_sweep_document("Empty", empty_sweep);
+  EXPECT_TRUE(empty_html.find("0 points") != std::string::npos);
+}
+
 // --- negative ---
 
 void should_refuse_empty_or_invalid_sweep_requests() {
@@ -215,6 +225,7 @@ int main() {
       TEST_CASE(should_measure_four_batch_sizes_in_rotated_order_and_write_report),
       TEST_CASE(should_run_an_interleaved_sweep_through_the_c_api),
       TEST_CASE(should_render_zero_baseline_and_hostile_names_safely),
+      TEST_CASE(should_handle_negative_round_index_and_empty_sweep_safely),
       TEST_CASE(should_refuse_empty_or_invalid_sweep_requests),
   });
 }

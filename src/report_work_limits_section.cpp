@@ -227,13 +227,15 @@ std::string render_on_chip_residency_note(const std::vector<WorkRow>& work_rows)
   if (resident_count == 0) {
     return "";
   }
+  const std::string memory_name = gpu_vocabulary::MEMORY_NAME;
   std::ostringstream note_html;
   note_html << "<p class=\"note on-chip-residency\">⚠ " << resident_count
             << (resident_count == 1 ? " operation read" : " operations read")
-            << " faster than this machine's unified-memory reading ceiling (by more than 10%),"
-            << " indicating inputs stayed in GPU L2 or system-level cache across rounds."
-            << " Enable cold-memory mode (or rotate weight buffers per round) to measure"
-            << " unified-memory timings.</p>";
+            << " faster than this machine's " << memory_name
+            << " reading ceiling (by more than 10%),"
+            << " indicating inputs stayed in on-chip cache across rounds."
+            << " Enable cold-memory mode (or rotate weight buffers per round) to measure "
+            << memory_name << " timings.</p>";
   return note_html.str();
 }
 
