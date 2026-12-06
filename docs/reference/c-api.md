@@ -180,6 +180,16 @@ typedef int (*mlx_perf_build_graph_fn)(mlx_vector_array fresh_outputs,
 
 Your callback. It must append the outputs of a **fresh, unevaluated** graph to `fresh_outputs` and return `0`. `builder_payload` is passed through untouched. The library creates and frees `fresh_outputs`; MLX-C copies a handle on append. Contract in full: [The callback contract](../profiling-a-job.md#the-callback-contract).
 
+### mlx_perf_build_graph_for_round_fn
+
+```c
+typedef int (*mlx_perf_build_graph_for_round_fn)(mlx_vector_array fresh_outputs,
+                                                 int round_index,
+                                                 void* builder_payload);
+```
+
+Optional round-indexed graph builder. Receives `round_index` (`0, 1, 2, ...` for timed rounds, `-1` for non-round passes such as stream discovery, warm-up, timeline and serial) so callers rotating weight sets across rounds need no hidden mutable counter.
+
 ### mlx_perf_job_summary
 
 ```c
@@ -258,10 +268,12 @@ typedef struct mlx_perf_profile_options {
   size_t kernel_work_declaration_count;
   mlx_perf_kernel_work_fn kernel_work_callback;
   void* kernel_work_callback_payload;
+  int cold_memory;
+  mlx_perf_build_graph_for_round_fn build_graph_for_round;
 } mlx_perf_profile_options;
 ```
 
-Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`.
+Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`. Non-zero `cold_memory` runs an untimed >SLC memory sweep before each timed round and before the timeline pass; `build_graph_for_round`, when non-`NULL`, receives the round index.
 
 ### mlx_perf_compare_options
 
@@ -273,10 +285,13 @@ typedef struct mlx_perf_compare_options {
   size_t kernel_work_declaration_count;
   mlx_perf_kernel_work_fn kernel_work_callback;
   void* kernel_work_callback_payload;
+  int cold_memory;
+  mlx_perf_build_graph_for_round_fn baseline_build_graph_for_round;
+  mlx_perf_build_graph_for_round_fn candidate_build_graph_for_round;
 } mlx_perf_compare_options;
 ```
 
-Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations and callback apply to both variants.
+Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations, `cold_memory` and round-indexed builders apply to the paired rounds.
 
 ### mlx_perf_metric_comparison
 

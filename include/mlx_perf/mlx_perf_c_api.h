@@ -39,6 +39,14 @@ extern "C" {
 typedef int (*mlx_perf_build_graph_fn)(mlx_vector_array fresh_outputs,
                                        void* builder_payload);
 
+/* Optional round-indexed graph builder (#66): receives `round_index`
+ * (0, 1, 2, ... for timed rounds, -1 for non-round passes such as stream
+ * discovery, warm-up, timeline and serial) so callers rotating distinct
+ * weight buffers across rounds need no hidden counter state. */
+typedef int (*mlx_perf_build_graph_for_round_fn)(mlx_vector_array fresh_outputs,
+                                                 int round_index,
+                                                 void* builder_payload);
+
 /* Headline numbers, in microseconds unless named otherwise. */
 typedef struct mlx_perf_job_summary {
   double job_wall_median_us;
@@ -88,6 +96,12 @@ typedef struct mlx_perf_profile_options {
   size_t kernel_work_declaration_count;
   mlx_perf_kernel_work_fn kernel_work_callback;
   void* kernel_work_callback_payload;
+  /* Non-zero runs an untimed >SLC memory sweep before every timed round and
+   * before the timeline pass so small jobs start cold in unified memory (#66). */
+  int cold_memory;
+  /* Optional round-indexed graph builder; when non-NULL, called instead of
+   * `build_graph` with the timed round index (or -1 for non-round passes). */
+  mlx_perf_build_graph_for_round_fn build_graph_for_round;
 } mlx_perf_profile_options;
 
 /* Measures the job and writes its HTML report and its measurement file
@@ -200,6 +214,12 @@ typedef struct mlx_perf_compare_options {
   size_t kernel_work_declaration_count;
   mlx_perf_kernel_work_fn kernel_work_callback;
   void* kernel_work_callback_payload;
+  /* Non-zero runs an untimed >SLC memory sweep before every timed round (#66). */
+  int cold_memory;
+  /* Optional round-indexed graph builders overriding baseline/candidate
+   * `build_graph` with the timed round index (or -1 for non-round passes). */
+  mlx_perf_build_graph_for_round_fn baseline_build_graph_for_round;
+  mlx_perf_build_graph_for_round_fn candidate_build_graph_for_round;
 } mlx_perf_compare_options;
 
 /* Measures two implementations of one job with their passes interleaved

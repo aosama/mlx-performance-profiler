@@ -1,5 +1,6 @@
 #include "measurement_session.h"
 
+#include "cold_memory_sweep.h"
 #include "console_output.h"
 #include "node_work_estimate.h"
 #include "progress_reporter.h"
@@ -16,11 +17,14 @@ namespace {
 
 // Each sample evaluates its own fresh graph; the median resists the
 // occasional slow run without hiding it (min/max are reported too).
-void sample_job_wall(const GraphFactory& graph_factory, JobTotals& job_totals) {
+void sample_job_wall(const GraphFactory& graph_factory, ColdMemorySweeper& cold_memory_sweeper,
+                     JobTotals& job_totals) {
   std::vector<double> job_wall_samples;
   ProgressReporter progress("job wall samples", JOB_WALL_SAMPLE_COUNT);
   for (int sample_index = 0; sample_index < JOB_WALL_SAMPLE_COUNT; ++sample_index) {
-    job_wall_samples.push_back(sample_job_wall_once(graph_factory).job_wall_microseconds);
+    cold_memory_sweeper.sweep();
+    job_wall_samples.push_back(
+        sample_job_wall_once_for_round(graph_factory, sample_index).job_wall_microseconds);
     progress.update(sample_index + 1);
   }
   progress.finish(JOB_WALL_SAMPLE_COUNT);
@@ -63,11 +67,27 @@ PipelinePassTiming sample_job_wall_once(const GraphFactory& graph_factory) {
   return run_pipeline_pass(graph_factory.build_fresh_graph());
 }
 
+PipelinePassTiming sample_job_wall_once_for_round(const GraphFactory& graph_factory,
+                                                  int round_index) {
+  return run_pipeline_pass(graph_factory.build_fresh_graph_for_round(round_index));
+}
+
 double measure_gpu_span_once(
     const GraphFactory& graph_factory,
     const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream) {
   const CapturedGraph whole_job_graph = capture_graph(graph_factory.build_fresh_graph());
   // No stage cuts: the whole job is one stage, one task per stream.
+  const GpuTimeline whole_job_timeline =
+      capture_stage_timeline(whole_job_graph, stream_index_to_stream, {}, "whole job");
+  return whole_job_timeline.measured_gpu_compute_microseconds;
+}
+
+double measure_gpu_span_once_for_round(
+    const GraphFactory& graph_factory,
+    const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
+    int round_index) {
+  const CapturedGraph whole_job_graph =
+      capture_graph(graph_factory.build_fresh_graph_for_round(round_index));
   const GpuTimeline whole_job_timeline =
       capture_stage_timeline(whole_job_graph, stream_index_to_stream, {}, "whole job");
   return whole_job_timeline.measured_gpu_compute_microseconds;
@@ -152,17 +172,21 @@ VariantMeasurement measure_variant(
   timed_factory.begin_pass("warm_up");
   run_warm_up(timed_factory);
 
+  ColdMemorySweeper cold_memory_sweeper(timeline_options.cold_memory);
+
   announce_pass(measurement_observer, variant_name,
                 "pass 1/3: pipeline pass (job wall, median of " +
                     std::to_string(JOB_WALL_SAMPLE_COUNT) + ")");
   timed_factory.begin_pass("job_wall");
-  sample_job_wall(timed_factory, variant_measurement.job_totals);
+  sample_job_wall(timed_factory, cold_memory_sweeper, variant_measurement.job_totals);
 
   announce_pass(measurement_observer, variant_name,
                 "pass 2/3: timeline pass (overlap kept)");
   timed_factory.begin_pass("timeline");
+  cold_memory_sweeper.sweep();
   TimelineCapture timeline_capture =
       capture_timeline(timed_factory, stream_index_to_stream, timeline_options);
+  cold_memory_sweeper.release();
   variant_measurement.timeline_graph = std::move(timeline_capture.timeline_graph);
   variant_measurement.gpu_timeline = std::move(timeline_capture.gpu_timeline);
 

@@ -850,6 +850,7 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
+              "likely_on_chip_resident",
               "limited_by",
               "work_source"
             ],
@@ -917,6 +918,13 @@
                   "null"
                 ],
                 "description": "arithmetic_at_ceiling_us over compute_us; null without a GPU window or counted arithmetic."
+              },
+              "likely_on_chip_resident": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True when achieved read bandwidth exceeded the measured reading ceiling by more than 10%, indicating GPU L2 or system-level cache hits; null without a GPU window."
               },
               "limited_by": {
                 "type": [
@@ -1125,6 +1133,7 @@
               "data_movement_share",
               "gathered_experts_total",
               "gathered_experts_used",
+              "likely_on_chip_resident",
               "limited_by",
               "work_source"
             ],
@@ -1192,6 +1201,13 @@
                   "null"
                 ],
                 "description": "arithmetic_at_ceiling_us over compute_us; null without a GPU window or counted arithmetic."
+              },
+              "likely_on_chip_resident": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "True when achieved read bandwidth exceeded the measured reading ceiling by more than 10%, indicating GPU L2 or system-level cache hits; null without a GPU window."
               },
               "limited_by": {
                 "type": [

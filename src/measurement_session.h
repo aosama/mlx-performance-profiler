@@ -66,6 +66,9 @@ class MeasurementObserver {
 struct TimelineOptions {
   GranularityChoice granularity_choice = GranularityChoice::automatic;
   CustomKernelWorkTable custom_kernel_work;
+  // When true, run an untimed >SLC memory sweep before every timed round (and
+  // before the timeline pass) so small jobs start cold in unified memory (#66).
+  bool cold_memory = false;
 };
 
 // Seven fresh runs per variant: enough for a median that resists one slow
@@ -93,6 +96,8 @@ std::vector<mlx::core::array> run_warm_up(const GraphFactory& graph_factory);
 
 // One uninstrumented run on a fresh graph: job wall and host submission.
 PipelinePassTiming sample_job_wall_once(const GraphFactory& graph_factory);
+PipelinePassTiming sample_job_wall_once_for_round(const GraphFactory& graph_factory,
+                                                  int round_index);
 
 // The job's GPU span on a fresh graph, timed as ONE unit per stream (one
 // async_eval, as a plain eval would submit it): first command buffer's GPU
@@ -104,6 +109,10 @@ PipelinePassTiming sample_job_wall_once(const GraphFactory& graph_factory);
 double measure_gpu_span_once(
     const GraphFactory& graph_factory,
     const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream);
+double measure_gpu_span_once_for_round(
+    const GraphFactory& graph_factory,
+    const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
+    int round_index);
 
 // Median, range and the samples themselves (in measured order) into
 // `job_totals`. Throws std::invalid_argument on no samples.

@@ -27,6 +27,8 @@ void add_judgement(const WorkJudgement& work_judgement, Object& work_record) {
       number_or_null(work_judgement.has_shares, work_judgement.data_movement_share);
   work_record["arithmetic_share"] = number_or_null(
       work_judgement.has_shares && work_judgement.has_arithmetic_time, work_judgement.arithmetic_share);
+  work_record["likely_on_chip_resident"] =
+      work_judgement.has_shares ? JsonValue(work_judgement.is_likely_on_chip_resident) : JsonValue();
   const std::string limit_name(work_limit_name(work_judgement.limited_by));
   work_record["limited_by"] = limit_name.empty() ? JsonValue() : json_text(limit_name);
 }

@@ -137,7 +137,11 @@ std::string render_work_row(std::size_t row_number, const WorkRow& work_row) {
            << render_share_cell(judgement.has_shares, judgement.data_movement_share)
            << render_share_cell(judgement.has_shares && judgement.has_arithmetic_time, judgement.arithmetic_share)
            << "<td>" << (judgement.has_shares ? render_need_bars(judgement) : "") << "</td><td>"
-           << render_limit_badge(judgement.limited_by) << "</td></tr>";
+           << render_limit_badge(judgement.limited_by)
+           << (judgement.is_likely_on_chip_resident
+                   ? " <span class=\"on-chip-resident\">⚠ on-chip cache</span>"
+                   : "")
+           << "</td></tr>";
   return row_html.str();
 }
 
@@ -215,6 +219,24 @@ std::string render_calibration_busy_note(const MachineCeilings& machine_ceilings
   return note_html.str();
 }
 
+std::string render_on_chip_residency_note(const std::vector<WorkRow>& work_rows) {
+  int resident_count = 0;
+  for (const WorkRow& work_row : work_rows) {
+    resident_count += work_row.work_judgement.is_likely_on_chip_resident ? 1 : 0;
+  }
+  if (resident_count == 0) {
+    return "";
+  }
+  std::ostringstream note_html;
+  note_html << "<p class=\"note on-chip-residency\">⚠ " << resident_count
+            << (resident_count == 1 ? " operation read" : " operations read")
+            << " faster than this machine's unified-memory reading ceiling (by more than 10%),"
+            << " indicating inputs stayed in GPU L2 or system-level cache across rounds."
+            << " Enable cold-memory mode (or rotate weight buffers per round) to measure"
+            << " unified-memory timings.</p>";
+  return note_html.str();
+}
+
 } // namespace
 
 std::string render_work_limits_section(const ReportInputs& report_inputs) {
@@ -229,8 +251,9 @@ std::string render_work_limits_section(const ReportInputs& report_inputs) {
                  << " execution window), so no unit is judged.</p></section>";
     return section_html.str();
   }
-  section_html << render_calibration_busy_note(report_inputs.machine_ceilings);
-  section_html << render_ceiling_cards(report_inputs.machine_ceilings, work_rows)
+  section_html << render_calibration_busy_note(report_inputs.machine_ceilings)
+               << render_on_chip_residency_note(work_rows)
+               << render_ceiling_cards(report_inputs.machine_ceilings, work_rows)
                << "<div class=\"table-wrap\"><table class=\"sortable\">" << render_header_row() << "<tbody>";
   for (std::size_t row_index = 0; row_index < work_rows.size(); ++row_index) {
     section_html << render_work_row(row_index + 1, work_rows[row_index]);

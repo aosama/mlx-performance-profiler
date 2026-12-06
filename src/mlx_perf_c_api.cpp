@@ -29,12 +29,26 @@ using namespace mlx_perf;
 // MLX-C vector per call, filled by the caller, read, then freed here.
 class CallbackGraphFactory final : public GraphFactory {
  public:
-  CallbackGraphFactory(mlx_perf_build_graph_fn build_graph, void* builder_payload)
-      : build_graph_(build_graph), builder_payload_(builder_payload) {}
+  CallbackGraphFactory(mlx_perf_build_graph_fn build_graph, void* builder_payload,
+                       mlx_perf_build_graph_for_round_fn build_graph_for_round = nullptr)
+      : build_graph_(build_graph),
+        build_graph_for_round_(build_graph_for_round),
+        builder_payload_(builder_payload) {}
 
   std::vector<mlx::core::array> build_fresh_graph() const override {
+    return build_with_round_index(-1);
+  }
+
+  std::vector<mlx::core::array> build_fresh_graph_for_round(int round_index) const override {
+    return build_with_round_index(round_index);
+  }
+
+ private:
+  std::vector<mlx::core::array> build_with_round_index(int round_index) const {
     mlx_vector_array fresh_outputs = mlx_vector_array_new();
-    const int callback_status = build_graph_(fresh_outputs, builder_payload_);
+    const int callback_status = build_graph_for_round_ != nullptr
+        ? build_graph_for_round_(fresh_outputs, round_index, builder_payload_)
+        : build_graph_(fresh_outputs, builder_payload_);
     if (callback_status != 0) {
       mlx_vector_array_free(fresh_outputs);
       throw std::runtime_error("build_graph callback returned " +
@@ -54,8 +68,8 @@ class CallbackGraphFactory final : public GraphFactory {
     return output_nodes;
   }
 
- private:
   mlx_perf_build_graph_fn build_graph_;
+  mlx_perf_build_graph_for_round_fn build_graph_for_round_;
   void* builder_payload_;
 };
 
@@ -157,10 +171,11 @@ CustomKernelWorkTable build_custom_kernel_work_table(
 // Both entry points measure the same way. The stream-discovery build is
 // timed like every other build and reported first, so a caller sees all
 // eleven calls into its callback.
-VariantMeasurement measure_callback_job(mlx_perf_build_graph_fn build_graph,
-                                        void* builder_payload, const char* variant_name,
-                                        const TimelineOptions& timeline_options) {
-  const CallbackGraphFactory graph_factory(build_graph, builder_payload);
+VariantMeasurement measure_callback_job(
+    mlx_perf_build_graph_fn build_graph, void* builder_payload, const char* variant_name,
+    const TimelineOptions& timeline_options,
+    mlx_perf_build_graph_for_round_fn build_graph_for_round = nullptr) {
+  const CallbackGraphFactory graph_factory(build_graph, builder_payload, build_graph_for_round);
   TimedGraphFactory discovery_factory(graph_factory);
   discovery_factory.begin_pass("stream_discovery");
   // Streams are read from the job's own primitives on a throwaway graph.
@@ -194,12 +209,14 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
   CKernelWorkCallbackBridge callback_bridge;
   TimelineOptions timeline_options;
+  timeline_options.cold_memory = parsed_options.cold_memory != 0;
   timeline_options.custom_kernel_work = build_custom_kernel_work_table(
       parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
       parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
       callback_bridge, entry_point_name);
-  const VariantMeasurement variant_measurement =
-      measure_callback_job(build_graph, builder_payload, variant_name, timeline_options);
+  const VariantMeasurement variant_measurement = measure_callback_job(
+      build_graph, builder_payload, variant_name, timeline_options,
+      parsed_options.build_graph_for_round);
   const ReportInputs report_inputs{
       report_title, variant_measurement.timeline_graph,
       variant_measurement.gpu_timeline, variant_measurement.serial_telemetry,
@@ -227,12 +244,14 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
   CKernelWorkCallbackBridge callback_bridge;
   TimelineOptions timeline_options;
+  timeline_options.cold_memory = parsed_options.cold_memory != 0;
   timeline_options.custom_kernel_work = build_custom_kernel_work_table(
       parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
       parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
       callback_bridge, entry_point_name);
-  const VariantMeasurement variant_measurement =
-      measure_callback_job(build_graph, builder_payload, variant_name, timeline_options);
+  const VariantMeasurement variant_measurement = measure_callback_job(
+      build_graph, builder_payload, variant_name, timeline_options,
+      parsed_options.build_graph_for_round);
   write_measurements_or_throw(variant_measurement, output_directory, measurements_file_base);
   if (summary != nullptr) {
     fill_summary(variant_measurement, *summary);
@@ -306,13 +325,17 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
   pair_options.comparison_kind = parsed_options.allow_different_outputs != 0
       ? ComparisonKind::different_work
       : ComparisonKind::same_work;
+  pair_options.timeline_options.cold_memory = parsed_options.cold_memory != 0;
   pair_options.timeline_options.custom_kernel_work = build_custom_kernel_work_table(
       parsed_options.kernel_work_declarations, parsed_options.kernel_work_declaration_count,
       parsed_options.kernel_work_callback, parsed_options.kernel_work_callback_payload,
       callback_bridge, entry_point_name);
-  const CallbackGraphFactory baseline_factory(baseline->build_graph, baseline->builder_payload);
-  const CallbackGraphFactory candidate_factory(candidate->build_graph,
-                                               candidate->builder_payload);
+  const CallbackGraphFactory baseline_factory(
+      baseline->build_graph, baseline->builder_payload,
+      parsed_options.baseline_build_graph_for_round);
+  const CallbackGraphFactory candidate_factory(
+      candidate->build_graph, candidate->builder_payload,
+      parsed_options.candidate_build_graph_for_round);
   TimedGraphFactory baseline_discovery(baseline_factory);
   TimedGraphFactory candidate_discovery(candidate_factory);
   std::unordered_map<int, mlx::core::Stream> stream_index_to_stream;

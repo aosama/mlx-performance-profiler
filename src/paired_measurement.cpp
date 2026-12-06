@@ -1,5 +1,6 @@
 #include "paired_measurement.h"
 
+#include "cold_memory_sweep.h"
 #include "console_output.h"
 #include "progress_reporter.h"
 
@@ -77,14 +78,17 @@ OutputAgreement run_warm_ups(PairSide& baseline_side, PairSide& candidate_side,
 }
 
 void run_uninstrumented_rounds(PairSide& baseline_side, PairSide& candidate_side,
+                               ColdMemorySweeper& cold_memory_sweeper,
                                ScheduleProgress& schedule_progress) {
   begin_pass_on_both(baseline_side, candidate_side, schedule_progress, "job_wall",
                      "uninstrumented rounds: job wall and host submission, alternating");
   for (int round_index = 0; round_index < PAIRED_ROUND_COUNT; ++round_index) {
     for (PairSide* pair_side : order_for_round(round_index, baseline_side, candidate_side)) {
+      cold_memory_sweeper.sweep();
       RunMemoryMeter run_memory_meter;
       run_memory_meter.start();
-      const PipelinePassTiming pipeline_timing = sample_job_wall_once(pair_side->timed_factory);
+      const PipelinePassTiming pipeline_timing =
+          sample_job_wall_once_for_round(pair_side->timed_factory, round_index);
       pair_side->variant_rounds.memory_figures.push_back(run_memory_meter.finish());
       pair_side->variant_rounds.job_wall_microseconds.push_back(
           pipeline_timing.job_wall_microseconds);
@@ -101,13 +105,16 @@ void run_uninstrumented_rounds(PairSide& baseline_side, PairSide& candidate_side
 
 void run_gpu_span_rounds(PairSide& baseline_side, PairSide& candidate_side,
                          const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
+                         ColdMemorySweeper& cold_memory_sweeper,
                          ScheduleProgress& schedule_progress) {
   begin_pass_on_both(baseline_side, candidate_side, schedule_progress, "gpu_span",
                      "GPU-span rounds: whole job as one timed unit, alternating");
   for (int round_index = 0; round_index < PAIRED_ROUND_COUNT; ++round_index) {
     for (PairSide* pair_side : order_for_round(round_index, baseline_side, candidate_side)) {
+      cold_memory_sweeper.sweep();
       pair_side->variant_rounds.gpu_span_microseconds.push_back(
-          measure_gpu_span_once(pair_side->timed_factory, stream_index_to_stream));
+          measure_gpu_span_once_for_round(pair_side->timed_factory, stream_index_to_stream,
+                                          round_index));
       schedule_progress.step_done();
     }
   }
@@ -118,10 +125,12 @@ void run_gpu_span_rounds(PairSide& baseline_side, PairSide& candidate_side,
 void run_illustrative_timelines(
     PairSide& baseline_side, PairSide& candidate_side,
     const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
-    const TimelineOptions& timeline_options, ScheduleProgress& schedule_progress) {
+    const TimelineOptions& timeline_options, ColdMemorySweeper& cold_memory_sweeper,
+    ScheduleProgress& schedule_progress) {
   begin_pass_on_both(baseline_side, candidate_side, schedule_progress, "timeline",
                      "timeline per variant (the picture; not part of the verdict)");
   for (PairSide* pair_side : {&baseline_side, &candidate_side}) {
+    cold_memory_sweeper.sweep();
     TimelineCapture timeline_capture =
         capture_timeline(pair_side->timed_factory, stream_index_to_stream, timeline_options);
     pair_side->variant_measurement.timeline_graph = std::move(timeline_capture.timeline_graph);
@@ -163,10 +172,14 @@ PairedMeasurement measure_pair(
   MachineCeilings before_passes_ceilings = measure_machine_ceilings("before passes");
   paired_measurement.output_agreement = run_warm_ups(
       baseline_side, candidate_side, pair_options.comparison_kind, schedule_progress);
-  run_uninstrumented_rounds(baseline_side, candidate_side, schedule_progress);
-  run_gpu_span_rounds(baseline_side, candidate_side, stream_index_to_stream, schedule_progress);
+  ColdMemorySweeper cold_memory_sweeper(pair_options.timeline_options.cold_memory);
+  run_uninstrumented_rounds(baseline_side, candidate_side, cold_memory_sweeper, schedule_progress);
+  run_gpu_span_rounds(baseline_side, candidate_side, stream_index_to_stream,
+                      cold_memory_sweeper, schedule_progress);
   run_illustrative_timelines(baseline_side, candidate_side, stream_index_to_stream,
-                             pair_options.timeline_options, schedule_progress);
+                             pair_options.timeline_options, cold_memory_sweeper,
+                             schedule_progress);
+  cold_memory_sweeper.release();
   run_serial_passes(baseline_side, candidate_side, stream_index_to_stream, schedule_progress);
   paired_measurement.baseline.machine_ceilings =
       merge_faster_of_two(before_passes_ceilings, measure_machine_ceilings("after passes"));

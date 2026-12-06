@@ -108,6 +108,7 @@ add_library(mlx_perf STATIC
     src/node_work.cpp
     src/node_work_estimate.cpp
     src/custom_kernel_work.cpp
+    src/cold_memory_sweep.cpp
     src/machine_ceilings.cpp
     src/work_limits.cpp
     src/timed_unit_work.cpp

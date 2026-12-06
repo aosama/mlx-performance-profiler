@@ -164,6 +164,7 @@ Data and arithmetic (`data_and_arithmetic`, also on every stage record, where it
 | `gathered_experts_total`, `gathered_experts_used` | for `GatherQMM` and `GatherMM`: the experts, and the distinct ones the indices named. `used` is `null` when the indices could not be read, and `bytes_read` then counts every expert |
 | `data_movement_at_ceiling_us`, `arithmetic_at_ceiling_us` | the bytes at the reading ceiling, and the arithmetic at the arithmetic ceiling; `null` without ceilings (or counted arithmetic) |
 | `data_movement_share`, `arithmetic_share` | each of those over `compute_us`; `null` without a GPU window. Above 1 when a kernel beat the calibration |
+| `likely_on_chip_resident` | `true` when achieved read bandwidth exceeded the measured unified-memory reading ceiling by more than 10% (GPU L2 or system-level cache hits); `null` without a GPU window |
 | `limited_by` | `"data_movement"` or `"arithmetic"` when that share is at least 0.5, else `"neither"`; `null` when the unit was not judged |
 
 The whole object is `null` for a node that moved nothing (a view such as a reshape, which launches no kernel). In a `per_stage` run a node's own shares and `limited_by` are `null`, since it has no GPU window of its own; its stage carries the judgement. [Reading the report](reading-the-report.md#data-movement-or-arithmetic-what-held-a-kernel-back) explains how to read it.
