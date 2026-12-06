@@ -111,6 +111,7 @@ add_library(mlx_perf STATIC
     src/machine_ceilings.cpp
     src/work_limits.cpp
     src/timed_unit_work.cpp
+    src/operation_totals.cpp
     src/work_record.cpp
     src/graph_build_timer.cpp
     src/telemetry.cpp
@@ -146,6 +147,7 @@ add_library(mlx_perf STATIC
     src/report_assets.cpp
     src/report_components.cpp
     src/report_summary_section.cpp
+    src/report_operation_totals_section.cpp
     src/report_task_table_section.cpp
     src/report_work_limits_section.cpp
     src/report_stage_table_section.cpp

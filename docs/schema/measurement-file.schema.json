@@ -11,6 +11,7 @@
     "mlx_perf_version",
     "mlx_version",
     "nodes",
+    "operation_totals",
     "schema_version",
     "stages",
     "streams",
@@ -1210,6 +1211,108 @@
         }
       },
       "description": "Empty in a per_node run."
+    },
+    "operation_totals": {
+      "type": "array",
+      "description": "Executed nodes aggregated by (op_name, kernel_name, output_shape, output_dtype), sorted descending by cost (#69).",
+      "items": {
+        "type": "object",
+        "required": [
+          "arithmetic_share",
+          "data_movement_share",
+          "kernel_name",
+          "limited_by",
+          "node_count",
+          "op_name",
+          "output_dtype",
+          "output_shape",
+          "share_of_gpu_execution",
+          "total_arithmetic_ops",
+          "total_bytes_read",
+          "total_bytes_written",
+          "total_compute_us",
+          "total_serial_duration_us"
+        ],
+        "properties": {
+          "op_name": {
+            "type": "string"
+          },
+          "kernel_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_shape": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "output_dtype": {
+            "type": "string"
+          },
+          "node_count": {
+            "type": "integer"
+          },
+          "total_compute_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Sum of GPU-measured compute_us across matching nodes; null in per_stage runs."
+          },
+          "share_of_gpu_execution": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "total_compute_us over job.measured_gpu_execution_us; null in per_stage runs or when measured GPU execution is 0."
+          },
+          "total_serial_duration_us": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total_bytes_read": {
+            "type": "integer"
+          },
+          "total_bytes_written": {
+            "type": "integer"
+          },
+          "total_arithmetic_ops": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "data_movement_share": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "arithmetic_share": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "limited_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "data_movement",
+              "arithmetic",
+              "neither",
+              null
+            ]
+          }
+        }
+      }
     }
   }
 }

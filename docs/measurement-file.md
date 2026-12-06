@@ -52,6 +52,7 @@ by the test suite:
 | `job` | job totals, below |
 | `streams` | one record per MLX stream used |
 | `nodes` | one record per executed primitive |
+| `operation_totals` | executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)`, sorted descending by cost |
 | `stages` | one record per stage task; empty when `per_node` |
 
 ## `job`
@@ -183,6 +184,10 @@ plus the same timing fields as a node (including `gpu_idle_before_us` between
 consecutive stage tasks on a stream). A stage's GPU window runs from its first
 command buffer's start to its last one's end. The README's **Stage
 granularity** section explains what that window includes.
+
+## `operation_totals[]`
+
+Executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)` and sorted descending by cost: `node_count`, `total_compute_us` (matching the sum of GPU-measured nodes; `null` in `per_stage` runs), `share_of_gpu_execution`, `total_serial_duration_us`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops` (`null` when uncounted), and aggregate roofline judgement (`data_movement_share`, `arithmetic_share`, `limited_by`).
 
 ## `streams[]`
 

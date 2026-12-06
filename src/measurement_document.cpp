@@ -2,6 +2,7 @@
 
 #include "gpu_backend_vocabulary.h"
 #include "mlx_perf/mlx_perf_version.h"
+#include "operation_totals.h"
 #include "timed_units.h"
 #include "timed_unit_work.h"
 #include "timeline_dependencies.h"
@@ -331,6 +332,10 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
       {"streams", build_stream_records(gpu_timeline)},
       {"nodes", build_node_records(variant_measurement,
                                    is_stage_timed ? no_unit_timing : unit_to_gpu_idle_before)},
+      {"operation_totals",
+       build_operation_totals_record(compute_operation_totals(
+           gpu_timeline, variant_measurement.serial_telemetry,
+           variant_measurement.machine_ceilings))},
       {"stages", build_stage_records(variant_measurement,
                                      is_stage_timed ? unit_to_gpu_idle_before : no_unit_timing)}});
 }
