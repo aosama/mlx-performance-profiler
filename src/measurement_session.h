@@ -34,7 +34,8 @@ struct VariantMeasurement {
   RunTelemetry serial_telemetry;
   JobTotals job_totals;
   // This machine's reading and arithmetic ceilings, against which every
-  // timed unit's work is judged (work_limits). Calibrated once per process.
+  // timed unit's work is judged (work_limits). Calibrated before and after
+  // the passes, keeping the faster reading per metric.
   MachineCeilings machine_ceilings;
   // Time spent inside the job's own graph-building code, per pass
   // ("warm_up", "job_wall", "timeline", "serial"), outside every pass clock.
@@ -118,11 +119,6 @@ TimelineCapture capture_timeline(
 void run_serial_pass(const GraphFactory& graph_factory,
                      const std::unordered_map<int, mlx::core::Stream>& stream_index_to_stream,
                      VariantMeasurement& variant_measurement);
-
-// This machine's ceilings into `variant_measurement`, calibrated on first use
-// in the process. Called after every pass, so the calibration never shares a
-// pass's clock or its memory readings.
-void record_machine_ceilings(VariantMeasurement& variant_measurement);
 
 VariantMeasurement measure_variant(
     const std::string& variant_name,

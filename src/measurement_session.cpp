@@ -129,10 +129,6 @@ void run_serial_pass(const GraphFactory& graph_factory,
       variant_measurement.serial_telemetry.attributed_total_microseconds;
 }
 
-void record_machine_ceilings(VariantMeasurement& variant_measurement) {
-  variant_measurement.machine_ceilings = read_machine_ceilings();
-}
-
 VariantMeasurement measure_variant(
     const std::string& variant_name,
     const GraphFactory& graph_factory,
@@ -144,6 +140,10 @@ VariantMeasurement measure_variant(
   // Every pass builds through the timer, so graph-construction time is
   // recorded per pass without any pass knowing about it.
   TimedGraphFactory timed_factory(graph_factory);
+
+  // One calibration before the warm-up, so it never shares a pass's clock or
+  // its memory readings; the second runs after the serial pass below.
+  MachineCeilings before_passes_ceilings = measure_machine_ceilings("before passes");
 
   announce_pass(measurement_observer, variant_name,
                 "pass 0/3: warm-up (compile/JIT; discarded)");
@@ -169,7 +169,8 @@ VariantMeasurement measure_variant(
   timed_factory.begin_pass("serial");
   run_serial_pass(timed_factory, stream_index_to_stream, variant_measurement);
   variant_measurement.graph_build_passes = timed_factory.build_passes();
-  record_machine_ceilings(variant_measurement);
+  variant_measurement.machine_ceilings =
+      merge_faster_of_two(before_passes_ceilings, measure_machine_ceilings("after passes"));
   return variant_measurement;
 }
 

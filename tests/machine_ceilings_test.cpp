@@ -21,32 +21,33 @@ constexpr double HIGHEST_PLAUSIBLE_OPERATIONS_PER_SECOND = 10e15;
 // --- positive ---
 
 void should_measure_both_ceilings_on_this_gpu() {
-  const MachineCeilings& machine_ceilings = read_machine_ceilings();
+  const MachineCeilings machine_ceilings = measure_machine_ceilings("before passes");
   EXPECT_TRUE(machine_ceilings.is_measured);
   EXPECT_TRUE(machine_ceilings.arithmetic_dtype == "float16" ||
               machine_ceilings.arithmetic_dtype == "bfloat16");
+  EXPECT_TRUE(!machine_ceilings.calibration_spread.is_recorded);
 }
 
 // --- edge / boundary ---
 
-void should_land_within_physically_plausible_bounds() {
-  const MachineCeilings& machine_ceilings = read_machine_ceilings();
-  EXPECT_TRUE(machine_ceilings.memory_read_bytes_per_second > LOWEST_PLAUSIBLE_READING_BYTES_PER_SECOND);
-  EXPECT_TRUE(machine_ceilings.memory_read_bytes_per_second < HIGHEST_PLAUSIBLE_READING_BYTES_PER_SECOND);
-  EXPECT_TRUE(machine_ceilings.arithmetic_operations_per_second > LOWEST_PLAUSIBLE_OPERATIONS_PER_SECOND);
-  EXPECT_TRUE(machine_ceilings.arithmetic_operations_per_second < HIGHEST_PLAUSIBLE_OPERATIONS_PER_SECOND);
-}
-
-void should_calibrate_once_per_process() {
-  const MachineCeilings& first_reading = read_machine_ceilings();
-  const MachineCeilings& second_reading = read_machine_ceilings();
-  EXPECT_TRUE(&first_reading == &second_reading);
+void should_land_within_physically_plausible_bounds_and_merge_two_brackets() {
+  const MachineCeilings before_ceilings = measure_machine_ceilings("before passes");
+  const MachineCeilings after_ceilings = measure_machine_ceilings("after passes");
+  const MachineCeilings merged_ceilings = merge_faster_of_two(before_ceilings, after_ceilings);
+  EXPECT_TRUE(merged_ceilings.is_measured);
+  EXPECT_TRUE(merged_ceilings.memory_read_bytes_per_second > LOWEST_PLAUSIBLE_READING_BYTES_PER_SECOND);
+  EXPECT_TRUE(merged_ceilings.memory_read_bytes_per_second < HIGHEST_PLAUSIBLE_READING_BYTES_PER_SECOND);
+  EXPECT_TRUE(merged_ceilings.arithmetic_operations_per_second > LOWEST_PLAUSIBLE_OPERATIONS_PER_SECOND);
+  EXPECT_TRUE(merged_ceilings.arithmetic_operations_per_second < HIGHEST_PLAUSIBLE_OPERATIONS_PER_SECOND);
+  EXPECT_TRUE(merged_ceilings.calibration_spread.is_recorded);
+  EXPECT_TRUE(merged_ceilings.calibration_spread.memory_spread_ratio >= 1.0);
+  EXPECT_TRUE(merged_ceilings.calibration_spread.arithmetic_spread_ratio >= 1.0);
 }
 
 // --- negative ---
 
 void should_leave_no_calibration_memory_in_mlx_pool() {
-  read_machine_ceilings();
+  measure_machine_ceilings("pool check");
   EXPECT_TRUE(mlx::core::get_cache_memory() < 64 * 1024 * 1024);
 }
 
@@ -55,8 +56,7 @@ void should_leave_no_calibration_memory_in_mlx_pool() {
 int main() {
   return test_harness::run_all({
       TEST_CASE(should_measure_both_ceilings_on_this_gpu),
-      TEST_CASE(should_land_within_physically_plausible_bounds),
-      TEST_CASE(should_calibrate_once_per_process),
+      TEST_CASE(should_land_within_physically_plausible_bounds_and_merge_two_brackets),
       TEST_CASE(should_leave_no_calibration_memory_in_mlx_pool),
   });
 }

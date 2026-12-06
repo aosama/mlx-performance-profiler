@@ -70,7 +70,8 @@ by the test suite:
 | `command_buffers.is_lower_bound` | `true` when MLX may have committed buffers the probe never held (stage-timed runs) |
 | `graph_build[]` | per pass (`stream_discovery`, `warm_up`, `job_wall`, `timeline`, `serial`, and `gpu_span` in a comparison): `calls_us`, the time each call spent inside the job's own graph-building code, and `total_us` |
 | `gpu.name`, `gpu.core_count` | the GPU the job ran on, e.g. `"Apple M5 Pro"` with 16 cores; `null` when unknown |
-| `machine_ceilings` | this machine's ceilings, measured once per process with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
+| `machine_ceilings` | this machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
+| `machine_ceilings.calibration_spread` | the two bracketing calibrations: `memory_before_bytes_per_second`, `memory_after_bytes_per_second`, `arithmetic_before_operations_per_second`, `arithmetic_after_operations_per_second` (each ceiling measured before and after the passes), the two `*_spread_ratio` (faster over slower, at least 1) and `was_busy` (either ratio above 1.10, so the machine was busy). `null` when both brackets did not measure both metrics |
 
 Graph building happens between the passes' clocks: no other number includes
 it. `job_wall_us` is evaluation only. Add the `job_wall` calls to it to get

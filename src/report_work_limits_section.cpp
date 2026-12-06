@@ -74,6 +74,12 @@ std::string format_share(double share) {
   return formatted_share;
 }
 
+std::string format_spread_ratio(double spread_ratio) {
+  char formatted_ratio[24];
+  std::snprintf(formatted_ratio, sizeof(formatted_ratio), "%.2f×", spread_ratio);
+  return formatted_ratio;
+}
+
 // Two bars, data movement over arithmetic, each the share of the unit's GPU
 // time that need would take; capped at the cell's width when a kernel beat
 // the calibration, with the true share in the hover text.
@@ -185,6 +191,26 @@ std::string render_section_introduction() {
          " share above 100% means the kernel beat the calibration kernel.</p>";
 }
 
+// The two calibrations bracketing the passes moved the ceilings enough to
+// matter, so a reader should trust the shares less: they may read high.
+std::string render_calibration_busy_note(const MachineCeilings& machine_ceilings) {
+  const CalibrationSpread& spread = machine_ceilings.calibration_spread;
+  if (!spread.is_recorded || !spread.was_busy) {
+    return "";
+  }
+  std::ostringstream note_html;
+  note_html << "<p class=\"note calibration-busy\">⚠ The machine was busy during calibration."
+            << " The reading ceiling moved from " << format_bytes_per_second(spread.memory_before_bytes_per_second)
+            << " to " << format_bytes_per_second(spread.memory_after_bytes_per_second)
+            << " (" << format_spread_ratio(spread.memory_spread_ratio) << ") and the arithmetic ceiling from "
+            << format_operations_per_second(spread.arithmetic_before_operations_per_second)
+            << " to " << format_operations_per_second(spread.arithmetic_after_operations_per_second)
+            << " (" << format_spread_ratio(spread.arithmetic_spread_ratio) << ")."
+            << " The faster of the two calibrations was kept, but because the machine was busy,"
+            << " the shares below may still read high.</p>";
+  return note_html.str();
+}
+
 } // namespace
 
 std::string render_work_limits_section(const ReportInputs& report_inputs) {
@@ -199,6 +225,7 @@ std::string render_work_limits_section(const ReportInputs& report_inputs) {
                  << " execution window), so no unit is judged.</p></section>";
     return section_html.str();
   }
+  section_html << render_calibration_busy_note(report_inputs.machine_ceilings);
   section_html << render_ceiling_cards(report_inputs.machine_ceilings, work_rows)
                << "<div class=\"table-wrap\"><table class=\"sortable\">" << render_header_row() << "<tbody>";
   for (std::size_t row_index = 0; row_index < work_rows.size(); ++row_index) {

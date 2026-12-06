@@ -1,6 +1,7 @@
 #include "machine_ceilings.h"
 
 #include "console_output.h"
+#include "dispatch_recorder.h"
 #include "graph_factory.h"
 #include "graph_model.h"
 #include "stage_timeline.h"
@@ -9,6 +10,8 @@
 #include "mlx/ops.h"
 #include "mlx/transforms.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -99,24 +102,115 @@ void measure_arithmetic_ceiling(MachineCeilings& machine_ceilings) {
   machine_ceilings.arithmetic_dtype = is_bfloat16_faster ? "bfloat16" : "float16";
 }
 
-MachineCeilings calibrate_machine_ceilings() {
-  print_progress_line("[ceilings] measuring this machine's reading and arithmetic ceilings...\n");
+// A reading counts only when it is finite and positive; a zero, negative, or
+// non-finite reading means the GPU gave no window for that metric.
+bool is_valid_ceiling_value(double ceiling_rate) {
+  return std::isfinite(ceiling_rate) && ceiling_rate > 0.0;
+}
+
+bool has_complete_valid_readings(const MachineCeilings& bracket) {
+  return bracket.is_measured &&
+         is_valid_ceiling_value(bracket.memory_read_bytes_per_second) &&
+         is_valid_ceiling_value(bracket.arithmetic_operations_per_second);
+}
+
+// The higher of two valid readings, or 0 when neither is valid. A ceiling is
+// what the GPU can do, so the higher reading is the truer one; a disturbed
+// bracket reads low and must not win. Ties break deterministically to `before`.
+double higher_valid_ceiling(double before_rate, double after_rate) {
+  const bool is_before_valid = is_valid_ceiling_value(before_rate);
+  const bool is_after_valid = is_valid_ceiling_value(after_rate);
+  if (!is_before_valid && !is_after_valid) {
+    return 0.0;
+  }
+  if (!is_before_valid) {
+    return after_rate;
+  }
+  if (!is_after_valid) {
+    return before_rate;
+  }
+  return before_rate >= after_rate ? before_rate : after_rate;
+}
+
+void merge_arithmetic_ceiling(const MachineCeilings& before, const MachineCeilings& after,
+                              MachineCeilings& merged) {
+  const bool is_before_valid = is_valid_ceiling_value(before.arithmetic_operations_per_second);
+  const bool is_after_valid = is_valid_ceiling_value(after.arithmetic_operations_per_second);
+  if (!is_before_valid && !is_after_valid) {
+    return;
+  }
+  const bool is_before_kept =
+      is_before_valid && (!is_after_valid ||
+                          before.arithmetic_operations_per_second >= after.arithmetic_operations_per_second);
+  merged.arithmetic_operations_per_second =
+      is_before_kept ? before.arithmetic_operations_per_second : after.arithmetic_operations_per_second;
+  merged.arithmetic_dtype = is_before_kept ? before.arithmetic_dtype : after.arithmetic_dtype;
+}
+
+void record_calibration_spread(const MachineCeilings& before, const MachineCeilings& after,
+                               MachineCeilings& merged) {
+  if (!has_complete_valid_readings(before) || !has_complete_valid_readings(after)) {
+    return;
+  }
+  CalibrationSpread& spread = merged.calibration_spread;
+  spread.is_recorded = true;
+  spread.memory_before_bytes_per_second = before.memory_read_bytes_per_second;
+  spread.memory_after_bytes_per_second = after.memory_read_bytes_per_second;
+  spread.arithmetic_before_operations_per_second = before.arithmetic_operations_per_second;
+  spread.arithmetic_after_operations_per_second = after.arithmetic_operations_per_second;
+  const double lower_memory =
+      std::min(before.memory_read_bytes_per_second, after.memory_read_bytes_per_second);
+  const double lower_arithmetic =
+      std::min(before.arithmetic_operations_per_second, after.arithmetic_operations_per_second);
+  // Higher over lower, so a disturbed reading in either bracket shows up as > 1.0.
+  spread.memory_spread_ratio = merged.memory_read_bytes_per_second / lower_memory;
+  spread.arithmetic_spread_ratio = merged.arithmetic_operations_per_second / lower_arithmetic;
+  spread.was_busy = spread.memory_spread_ratio > CALIBRATION_SPREAD_BUSY_RATIO ||
+                    spread.arithmetic_spread_ratio > CALIBRATION_SPREAD_BUSY_RATIO;
+}
+
+// One full calibration: best of CALIBRATION_ROUND_COUNT rounds per metric,
+// then release its memory (mlx::core::clear_cache()) so it stays out of every
+// reading taken after this point.
+MachineCeilings measure_single_calibration(const char* bracket_label) {
+  const std::string label = bracket_label ? bracket_label : "calibration";
+  print_progress_line("[ceilings] measuring this machine's reading and arithmetic ceilings"
+                      " (%s)...\n", label.c_str());
   MachineCeilings machine_ceilings;
   machine_ceilings.memory_read_bytes_per_second = measure_reading_bytes_per_second();
   measure_arithmetic_ceiling(machine_ceilings);
-  machine_ceilings.is_measured = machine_ceilings.memory_read_bytes_per_second > 0.0 &&
-      machine_ceilings.arithmetic_operations_per_second > 0.0;
-  // The calibration buffers return to MLX's pool when freed; clearing it
-  // keeps them out of every memory reading taken after this point.
+  machine_ceilings.is_measured = is_valid_ceiling_value(machine_ceilings.memory_read_bytes_per_second) &&
+                                 is_valid_ceiling_value(machine_ceilings.arithmetic_operations_per_second);
   mlx::core::clear_cache();
   return machine_ceilings;
 }
 
 } // namespace
 
-const MachineCeilings& read_machine_ceilings() {
-  static const MachineCeilings machine_ceilings = calibrate_machine_ceilings();
-  return machine_ceilings;
+MachineCeilings measure_machine_ceilings(const char* bracket_label) {
+  // Install the recorder before calibration compiles its sum and matmul
+  // pipelines, so Metal names them like the warm-up's do instead of leaving
+  // them unnamed for the rest of the process. Idempotent, and no recording
+  // scope is open, so it only installs hooks and never records.
+  install_dispatch_recorder();
+  return measure_single_calibration(bracket_label);
+}
+
+// Falls back to the other bracket when one gave no window, so a single
+// disturbed metric never discards a good calibration.
+MachineCeilings merge_faster_of_two(const MachineCeilings& before,
+                                    const MachineCeilings& after) {
+  MachineCeilings merged;
+  merged.memory_read_bytes_per_second =
+      higher_valid_ceiling(before.memory_read_bytes_per_second, after.memory_read_bytes_per_second);
+  merge_arithmetic_ceiling(before, after, merged);
+  merged.is_measured = is_valid_ceiling_value(merged.memory_read_bytes_per_second) &&
+                       is_valid_ceiling_value(merged.arithmetic_operations_per_second);
+  if (!merged.is_measured) {
+    return MachineCeilings{};
+  }
+  record_calibration_spread(before, after, merged);
+  return merged;
 }
 
 } // namespace mlx_perf

@@ -12,7 +12,7 @@ using namespace mlx_perf;
 // Round numbers: 1,000 bytes per microsecond reading, 1,000,000 operations
 // per microsecond of arithmetic.
 MachineCeilings round_ceilings() {
-  return {true, 1e9, 1e12, "bfloat16"};
+  return {true, 1e9, 1e12, "bfloat16", {}};
 }
 
 NodeWork work_of(std::uint64_t bytes_read, std::uint64_t bytes_written, double operations) {

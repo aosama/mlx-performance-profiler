@@ -114,6 +114,22 @@ void should_keep_every_rounds_numbers_and_one_illustrative_timeline() {
   EXPECT_TRUE(paired_measurement.candidate.serial_telemetry.attributed_nodes.size() ==
               paired_measurement.candidate.timeline_graph.topological.size());
   EXPECT_TRUE(paired_measurement.output_agreement.output_count == 1);
+  // One shared before/after bracket judges both variants on identical ceilings.
+  const MachineCeilings& baseline_ceilings = paired_measurement.baseline.machine_ceilings;
+  const MachineCeilings& candidate_ceilings = paired_measurement.candidate.machine_ceilings;
+  EXPECT_TRUE(baseline_ceilings.is_measured);
+  EXPECT_TRUE(baseline_ceilings.calibration_spread.is_recorded);
+  EXPECT_TRUE(baseline_ceilings.calibration_spread.memory_spread_ratio >= 1.0);
+  EXPECT_TRUE(baseline_ceilings.calibration_spread.arithmetic_spread_ratio >= 1.0);
+  EXPECT_TRUE(candidate_ceilings.memory_read_bytes_per_second ==
+              baseline_ceilings.memory_read_bytes_per_second);
+  EXPECT_TRUE(candidate_ceilings.arithmetic_operations_per_second ==
+              baseline_ceilings.arithmetic_operations_per_second);
+  EXPECT_TRUE(candidate_ceilings.arithmetic_dtype == baseline_ceilings.arithmetic_dtype);
+  EXPECT_TRUE(candidate_ceilings.calibration_spread.memory_before_bytes_per_second ==
+              baseline_ceilings.calibration_spread.memory_before_bytes_per_second);
+  EXPECT_TRUE(candidate_ceilings.calibration_spread.memory_after_bytes_per_second ==
+              baseline_ceilings.calibration_spread.memory_after_bytes_per_second);
 }
 
 void should_compare_the_pair_on_job_wall_gpu_span_and_host_submission() {

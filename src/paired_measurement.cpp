@@ -152,6 +152,9 @@ PairedMeasurement measure_pair(
   ScheduleProgress schedule_progress;
   schedule_progress.measurement_observer = measurement_observer;
   schedule_progress.pair_label = baseline_job.variant_name + " vs " + candidate_job.variant_name;
+  // One shared bracket for both sides: a single before/after calibration pair,
+  // merged once, so baseline and candidate are judged against identical ceilings.
+  MachineCeilings before_passes_ceilings = measure_machine_ceilings("before passes");
   paired_measurement.output_agreement =
       run_warm_ups(baseline_side, candidate_side, schedule_progress);
   run_uninstrumented_rounds(baseline_side, candidate_side, schedule_progress);
@@ -159,8 +162,9 @@ PairedMeasurement measure_pair(
   run_illustrative_timelines(baseline_side, candidate_side, stream_index_to_stream,
                              timeline_options, schedule_progress);
   run_serial_passes(baseline_side, candidate_side, stream_index_to_stream, schedule_progress);
-  record_machine_ceilings(paired_measurement.baseline);
-  record_machine_ceilings(paired_measurement.candidate);
+  paired_measurement.baseline.machine_ceilings =
+      merge_faster_of_two(before_passes_ceilings, measure_machine_ceilings("after passes"));
+  paired_measurement.candidate.machine_ceilings = paired_measurement.baseline.machine_ceilings;
   schedule_progress.progress.finish(schedule_progress.completed_steps);
   return paired_measurement;
 }

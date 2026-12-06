@@ -31,6 +31,25 @@ void add_judgement(const WorkJudgement& work_judgement, Object& work_record) {
   work_record["limited_by"] = limit_name.empty() ? JsonValue() : json_text(limit_name);
 }
 
+// The bracket spread, null when both brackets did not measure both metrics, so
+// the ratios are always finite and at least 1.0.
+JsonValue calibration_spread_record(const MachineCeilings& machine_ceilings) {
+  const CalibrationSpread& spread = machine_ceilings.calibration_spread;
+  if (!spread.is_recorded) {
+    return JsonValue();
+  }
+  return JsonValue(Object{
+      {"memory_before_bytes_per_second", json_number(spread.memory_before_bytes_per_second)},
+      {"memory_after_bytes_per_second", json_number(spread.memory_after_bytes_per_second)},
+      {"arithmetic_before_operations_per_second",
+       json_number(spread.arithmetic_before_operations_per_second)},
+      {"arithmetic_after_operations_per_second",
+       json_number(spread.arithmetic_after_operations_per_second)},
+      {"memory_spread_ratio", json_number(spread.memory_spread_ratio)},
+      {"arithmetic_spread_ratio", json_number(spread.arithmetic_spread_ratio)},
+      {"was_busy", JsonValue(spread.was_busy)}});
+}
+
 } // namespace
 
 JsonValue build_machine_ceilings_record(const MachineCeilings& machine_ceilings) {
@@ -40,7 +59,8 @@ JsonValue build_machine_ceilings_record(const MachineCeilings& machine_ceilings)
   return JsonValue(Object{
       {"memory_read_bytes_per_second", json_number(machine_ceilings.memory_read_bytes_per_second)},
       {"arithmetic_operations_per_second", json_number(machine_ceilings.arithmetic_operations_per_second)},
-      {"arithmetic_dtype", json_text(machine_ceilings.arithmetic_dtype)}});
+      {"arithmetic_dtype", json_text(machine_ceilings.arithmetic_dtype)},
+      {"calibration_spread", calibration_spread_record(machine_ceilings)}});
 }
 
 JsonValue build_work_record(const NodeWork& unit_work, const WorkJudgement& work_judgement) {

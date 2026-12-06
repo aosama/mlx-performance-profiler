@@ -391,7 +391,7 @@
             "object",
             "null"
           ],
-          "description": "This machine's ceilings, measured once per process with MLX's own kernels, which every timed unit's work is judged against. Null when they could not be measured (the GPU gave no execution window).",
+          "description": "This machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels, which every timed unit's work is judged against. Null when they could not be measured (the GPU gave no execution window).",
           "required": [
             "arithmetic_dtype",
             "arithmetic_operations_per_second",
@@ -413,6 +413,45 @@
                 "bfloat16"
               ],
               "description": "The type of the faster calibration multiply."
+            },
+            "calibration_spread": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The spread of the two calibrations bracketing the passes; null when both brackets did not measure both metrics, so the ratios are always finite and at least 1.0.",
+              "required": [
+                "arithmetic_after_operations_per_second",
+                "arithmetic_before_operations_per_second",
+                "arithmetic_spread_ratio",
+                "memory_after_bytes_per_second",
+                "memory_before_bytes_per_second",
+                "memory_spread_ratio",
+                "was_busy"
+              ],
+              "properties": {
+                "memory_before_bytes_per_second": {
+                  "type": "number"
+                },
+                "memory_after_bytes_per_second": {
+                  "type": "number"
+                },
+                "arithmetic_before_operations_per_second": {
+                  "type": "number"
+                },
+                "arithmetic_after_operations_per_second": {
+                  "type": "number"
+                },
+                "memory_spread_ratio": {
+                  "type": "number"
+                },
+                "arithmetic_spread_ratio": {
+                  "type": "number"
+                },
+                "was_busy": {
+                  "type": "boolean"
+                }
+              }
             }
           }
         }
