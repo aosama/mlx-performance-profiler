@@ -89,6 +89,8 @@ td.underfills-gpu, .underfills-gpu { color: var(--slice-scheduling); font-weight
 .gantt .lane { fill: var(--lane); }
 .gantt .grid { stroke: var(--rule); stroke-width: 1; }
 .gantt .dependency-arrow { stroke: var(--slice-stalled); stroke-width: 1; fill: none; opacity: .55; }
+.gantt .critical-path-cpu { stroke: var(--slice-stalled); stroke-width: 2; }
+.mixed-overlap-cards { margin: 8px 0 10px; }
 .wired-chart { width: 100%; max-width: 1100px; height: auto; display: block; background: var(--panel);
   border: 1px solid var(--rule); border-radius: 6px; }
 .wired-chart .grid { stroke: var(--rule); stroke-width: 1; }

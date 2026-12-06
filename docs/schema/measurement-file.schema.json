@@ -63,6 +63,7 @@
         "job_wall_us",
         "machine_ceilings",
         "measured_gpu_execution_us",
+        "mixed_stream_overlap",
         "peak_memory_bytes",
         "stream_count",
         "sum_of_stages_us",
@@ -455,6 +456,33 @@
               }
             }
           }
+        },
+        "mixed_stream_overlap": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "CPU/GPU overlap and critical-path stall summary for mixed CPU+GPU graphs (#68); null when the graph does not use both a CPU stream and a GPU stream.",
+          "required": [
+            "cpu_stream_busy_us",
+            "gpu_busy_us",
+            "gpu_stalled_on_cpu_us",
+            "overlapped_cpu_gpu_us"
+          ],
+          "properties": {
+            "gpu_busy_us": {
+              "type": "number"
+            },
+            "cpu_stream_busy_us": {
+              "type": "number"
+            },
+            "overlapped_cpu_gpu_us": {
+              "type": "number"
+            },
+            "gpu_stalled_on_cpu_us": {
+              "type": "number"
+            }
+          }
         }
       }
     },
@@ -517,6 +545,7 @@
           "classification",
           "completed_us",
           "compute_us",
+          "critical_path_gpu_stall_us",
           "cross_stream_input_positions",
           "data_and_arithmetic",
           "dtype",
@@ -534,6 +563,7 @@
           "memory_added_bytes",
           "op_name",
           "output_bytes",
+          "overlapped_with_gpu_us",
           "position",
           "previous_on_stream_position",
           "result_latency_us",
@@ -584,6 +614,20 @@
           "output_bytes": {
             "type": "integer",
             "description": "Bytes the node's output occupies."
+          },
+          "overlapped_with_gpu_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Portion of this CPU-stream node's active duration during which the GPU was executing; null for GPU nodes or non-mixed/per-stage runs."
+          },
+          "critical_path_gpu_stall_us": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Portion of this CPU-stream node's active duration during which the GPU sat idle waiting on this node's output; null for GPU nodes or non-mixed/per-stage runs."
           },
           "input_positions": {
             "type": "array",

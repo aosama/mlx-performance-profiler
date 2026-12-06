@@ -1,6 +1,7 @@
 #include "measurement_document.h"
 
 #include "gpu_backend_vocabulary.h"
+#include "mixed_stream_overlap.h"
 #include "mlx_perf/mlx_perf_version.h"
 #include "operation_totals.h"
 #include "timed_units.h"
@@ -192,7 +193,8 @@ void add_untimed_node_fields(Object& node_record) {
 }
 
 JsonValue build_node_records(const VariantMeasurement& variant_measurement,
-                             const std::vector<JsonValue>& unit_to_gpu_idle_before) {
+                             const std::vector<JsonValue>& unit_to_gpu_idle_before,
+                             const MixedStreamOverlap& mixed_overlap) {
   const GpuTimeline& gpu_timeline = variant_measurement.gpu_timeline;
   const bool is_node_timed = gpu_timeline.granularity == TimelineGranularity::per_node;
   Array node_records;
@@ -205,6 +207,11 @@ JsonValue build_node_records(const VariantMeasurement& variant_measurement,
     } else {
       add_untimed_node_fields(node_record);
     }
+    const CpuNodeOverlap& cpu_overlap = mixed_overlap.node_position_to_overlap[position];
+    node_record["overlapped_with_gpu_us"] =
+        number_or_null(cpu_overlap.is_measured, cpu_overlap.overlapped_with_gpu_microseconds);
+    node_record["critical_path_gpu_stall_us"] = number_or_null(
+        cpu_overlap.is_measured, cpu_overlap.critical_path_gpu_stall_microseconds);
     add_serial_measurement(variant_measurement.serial_telemetry, position,
                            node_timeline.node->op_name,
                            variant_measurement.serial_telemetry.gpu_device_facts.gpu_core_count, node_record);
@@ -283,7 +290,8 @@ JsonValue build_gpu_record(const GpuDeviceFacts& gpu_device_facts) {
 }
 
 JsonValue build_job_record(const VariantMeasurement& variant_measurement,
-                           std::size_t timed_unit_count) {
+                           std::size_t timed_unit_count,
+                           const MixedStreamOverlap& mixed_overlap) {
   const JobTotals& job_totals = variant_measurement.job_totals;
   const GpuTimeline& gpu_timeline = variant_measurement.gpu_timeline;
   return JsonValue(Object{
@@ -308,6 +316,7 @@ JsonValue build_job_record(const VariantMeasurement& variant_measurement,
       {"graph_build", build_graph_build_records(variant_measurement.graph_build_passes)},
       {"gpu", build_gpu_record(variant_measurement.serial_telemetry.gpu_device_facts)},
       {"machine_ceilings", build_machine_ceilings_record(variant_measurement.machine_ceilings)},
+      {"mixed_stream_overlap", build_mixed_stream_overlap_record(mixed_overlap)},
       {"wired_memory", build_wired_memory_record(variant_measurement.serial_telemetry.wired_memory_samples)}});
 }
 
@@ -318,6 +327,7 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
   const bool is_stage_timed = gpu_timeline.granularity == TimelineGranularity::per_stage;
   const std::vector<TimedUnit> timed_units = collect_timed_units(gpu_timeline);
   const std::vector<JsonValue> unit_to_gpu_idle_before = compute_gpu_idle_before(timed_units);
+  const MixedStreamOverlap mixed_overlap = analyze_mixed_stream_overlap(gpu_timeline);
   const std::vector<JsonValue> no_unit_timing;
   return JsonValue(Object{
       {"schema_version", json_number(MEASUREMENT_SCHEMA_VERSION)},
@@ -328,10 +338,11 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
       {"variant_name", json_text(variant_measurement.variant_name)},
       {"granularity", json_text(is_stage_timed ? "per_stage" : "per_node")},
       {"time_origin", json_text("microseconds since the timeline pass started")},
-      {"job", build_job_record(variant_measurement, timed_units.size())},
+      {"job", build_job_record(variant_measurement, timed_units.size(), mixed_overlap)},
       {"streams", build_stream_records(gpu_timeline)},
       {"nodes", build_node_records(variant_measurement,
-                                   is_stage_timed ? no_unit_timing : unit_to_gpu_idle_before)},
+                                   is_stage_timed ? no_unit_timing : unit_to_gpu_idle_before,
+                                   mixed_overlap)},
       {"operation_totals",
        build_operation_totals_record(compute_operation_totals(
            gpu_timeline, variant_measurement.serial_telemetry,

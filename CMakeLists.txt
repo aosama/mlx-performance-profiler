@@ -135,6 +135,7 @@ add_library(mlx_perf STATIC
     src/procedure_report_files.cpp
     src/kernel_launch_summary.cpp
     src/gpu_timeline.cpp
+    src/mixed_stream_overlap.cpp
     src/timeline_dependencies.cpp
     src/timed_units.cpp
     src/stage_plan.cpp

@@ -1,6 +1,7 @@
 #include "report_gantt_section.h"
 
 #include "latency_slices.h"
+#include "mixed_stream_overlap.h"
 #include "report_components.h"
 #include "text_format.h"
 #include "timed_units.h"
@@ -97,7 +98,9 @@ void append_segment(
     double started_microseconds,
     double finished_microseconds,
     LatencySlice latency_slice,
-    const std::string& unit_caption) {
+    const std::string& unit_caption,
+    const char* extra_css_class = "",
+    const std::string& extra_title = "") {
   const double duration_microseconds =
       finished_microseconds - started_microseconds;
   if (duration_microseconds <= 0.0) {
@@ -107,13 +110,15 @@ void append_segment(
       MINIMUM_SEGMENT_PIXELS,
       scale.x_for(finished_microseconds) - scale.x_for(started_microseconds));
   const SliceStyle& style = slice_style(latency_slice);
-  segments_svg << "<rect class=\"" << style.css_class << "\" x=\""
-               << scale.x_for(started_microseconds) << "\" y=\""
+  segments_svg << "<rect class=\"" << style.css_class
+               << (extra_css_class[0] != '\0' ? std::string(" ") + extra_css_class : "")
+               << "\" x=\"" << scale.x_for(started_microseconds) << "\" y=\""
                << GanttScale::lane_top(lane_index) + 2 << "\" width=\""
                << segment_width << "\" height=\"" << LANE_HEIGHT_PIXELS - 4
                << "\"><title>" << escape_html_text(unit_caption) << " — "
                << style.short_label << " "
                << escape_html_text(format_microseconds(duration_microseconds))
+               << (extra_title.empty() ? "" : " (" + escape_html_text(extra_title) + ")")
                << "</title></rect>";
 }
 
@@ -157,12 +162,20 @@ std::string render_lane_backgrounds(
 std::string render_unit_segments(
     const std::vector<TimedUnit>& timed_units,
     const GanttScale& scale,
-    const std::map<int, int>& stream_index_to_lane) {
+    const std::map<int, int>& stream_index_to_lane,
+    const MixedStreamOverlap& mixed_overlap,
+    bool is_per_node) {
   std::ostringstream segments_svg;
-  for (const TimedUnit& timed_unit : timed_units) {
+  for (std::size_t unit_index = 0; unit_index < timed_units.size(); ++unit_index) {
+    const TimedUnit& timed_unit = timed_units[unit_index];
     const SliceInstants slice_instants = compute_slice_instants(timed_unit);
     const std::string& caption = timed_unit.caption;
     const int stream_lane = stream_index_to_lane.at(timed_unit.stream_index);
+    const CpuNodeOverlap* cpu_overlap =
+        is_per_node && unit_index < mixed_overlap.node_position_to_overlap.size() &&
+                mixed_overlap.node_position_to_overlap[unit_index].is_measured
+            ? &mixed_overlap.node_position_to_overlap[unit_index]
+            : nullptr;
     for (std::size_t slice_position = 0;
          slice_position < CAUSAL_SLICE_ORDER.size(); ++slice_position) {
       const LatencySlice latency_slice = CAUSAL_SLICE_ORDER[slice_position];
@@ -173,9 +186,19 @@ std::string render_unit_segments(
       const int lane_index = latency_slice == LatencySlice::wait_on_cpu
           ? HOST_LANE_INDEX
           : stream_lane;
+      const bool is_critical_cpu_compute =
+          latency_slice == LatencySlice::compute && cpu_overlap != nullptr &&
+          cpu_overlap->critical_path_gpu_stall_microseconds > 0.0;
+      const std::string extra_title = is_critical_cpu_compute
+          ? "critical-path GPU stall " +
+                format_microseconds(cpu_overlap->critical_path_gpu_stall_microseconds) +
+                ", overlapped " +
+                format_microseconds(cpu_overlap->overlapped_with_gpu_microseconds)
+          : "";
       append_segment(segments_svg, scale, lane_index,
                      slice_instants[slice_position],
-                     slice_instants[slice_position + 1], latency_slice, caption);
+                     slice_instants[slice_position + 1], latency_slice, caption,
+                     is_critical_cpu_compute ? "critical-path-cpu" : "", extra_title);
     }
   }
   return segments_svg.str();
@@ -249,6 +272,31 @@ std::string render_stream_table(const GpuTimeline& gpu_timeline) {
   return table_html.str();
 }
 
+std::string render_mixed_overlap_summary(const MixedStreamOverlap& overlap) {
+  if (!overlap.is_mixed()) {
+    return "";
+  }
+  std::ostringstream html;
+  html << "<div class=\"cards mixed-overlap-cards\">"
+       << "<div class=\"card\"><div class=\"card-value\">"
+       << escape_html_text(format_microseconds(overlap.gpu_busy_microseconds))
+       << "</div><div class=\"card-label\">GPU busy (union)</div>"
+       << "<div class=\"card-detail\">Time any GPU stream executed</div></div>"
+       << "<div class=\"card\"><div class=\"card-value\">"
+       << escape_html_text(format_microseconds(overlap.cpu_stream_busy_microseconds))
+       << "</div><div class=\"card-label\">CPU stream busy</div>"
+       << "<div class=\"card-detail\">Union of CPU-stream ops</div></div>"
+       << "<div class=\"card\"><div class=\"card-value\">"
+       << escape_html_text(format_microseconds(overlap.overlapped_cpu_gpu_microseconds))
+       << "</div><div class=\"card-label\">Overlapped CPU + GPU</div>"
+       << "<div class=\"card-detail\">CPU latency hidden behind GPU</div></div>"
+       << "<div class=\"card\"><div class=\"card-value\">"
+       << escape_html_text(format_microseconds(overlap.gpu_stalled_on_cpu_microseconds))
+       << "</div><div class=\"card-label\">GPU stalled on CPU</div>"
+       << "<div class=\"card-detail\">Critical-path CPU hand-off waits</div></div></div>";
+  return html.str();
+}
+
 } // namespace
 
 std::string render_gantt_svg(
@@ -256,6 +304,7 @@ std::string render_gantt_svg(
   const std::map<int, int> stream_index_to_lane =
       build_stream_index_to_lane(gpu_timeline);
   const std::vector<TimedUnit> timed_units = collect_timed_units(gpu_timeline);
+  const MixedStreamOverlap mixed_overlap = analyze_mixed_stream_overlap(gpu_timeline);
   GanttScale scale;
   scale.total_microseconds = std::max(
       {1.0, scale_total_microseconds, gpu_timeline.timeline_wall_microseconds});
@@ -271,7 +320,8 @@ std::string render_gantt_svg(
             << " class=\"slice-stalled\"/></marker></defs>"
             << render_lane_backgrounds(gpu_timeline, stream_index_to_lane)
             << render_axis(scale, chart_height)
-            << render_unit_segments(timed_units, scale, stream_index_to_lane)
+            << render_unit_segments(timed_units, scale, stream_index_to_lane, mixed_overlap,
+                                    gpu_timeline.granularity == TimelineGranularity::per_node)
             << render_dependency_arrows(timed_units, scale, stream_index_to_lane)
             << "</svg>";
   return gantt_svg.str();
@@ -279,9 +329,12 @@ std::string render_gantt_svg(
 
 std::string render_gantt_section(const ReportInputs& report_inputs) {
   const char* unit_noun = timed_unit_noun(report_inputs.gpu_timeline);
+  const MixedStreamOverlap mixed_overlap =
+      analyze_mixed_stream_overlap(report_inputs.gpu_timeline);
   std::ostringstream section_html;
   section_html << "<section id=\"timeline\"><h2>Timeline (per stream, one bar per "
                << unit_noun << ")</h2>" << render_slice_legend()
+               << render_mixed_overlap_summary(mixed_overlap)
                << "<p class=\"note\">Wall-clock of the timeline pass. The host"
                << " lane shows each " << unit_noun << " being issued; each stream lane shows"
                << " what that stream was doing: red = stalled on another"

@@ -73,6 +73,7 @@ by the test suite:
 | `gpu.name`, `gpu.core_count` | the GPU the job ran on, e.g. `"Apple M5 Pro"` with 16 cores; `null` when unknown |
 | `machine_ceilings` | this machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
 | `machine_ceilings.calibration_spread` | the two bracketing calibrations: `memory_before_bytes_per_second`, `memory_after_bytes_per_second`, `arithmetic_before_operations_per_second`, `arithmetic_after_operations_per_second` (each ceiling measured before and after the passes), the two `*_spread_ratio` (faster over slower, at least 1) and `was_busy` (either ratio above 1.10, so the machine was busy). `null` when both brackets did not measure both metrics |
+| `mixed_stream_overlap` | for mixed CPU+GPU graphs: `gpu_busy_us` (union of GPU active intervals), `cpu_stream_busy_us` (union of CPU-stream active intervals), `overlapped_cpu_gpu_us` (intersection: hidden CPU latency), and `gpu_stalled_on_cpu_us` (GPU idle gaps waiting directly on a CPU-stream event). `null` when the graph does not use both a CPU stream and a GPU stream |
 
 Graph building happens between the passes' clocks: no other number includes
 it. `job_wall_us` is evaluation only. Add the `job_wall` calls to it to get
@@ -131,6 +132,7 @@ Timing (`null` in a `per_stage` run, where `stages` holds it):
 | `is_compute_gpu_measured` | `true` when `compute_us` comes from the GPU window; `false` for the host-time fallback (CPU streams) |
 | `classification` | the largest slice: `compute`, `wait_on_host`, `wait_on_own_stream`, `wait_on_other_stream` or `gpu_scheduling` |
 | `gpu_idle_before_us` | this node's GPU start minus the GPU end of the previous node on its stream: how long that GPU queue sat idle in between. `null` for the first node on a stream |
+| `overlapped_with_gpu_us`, `critical_path_gpu_stall_us` | for CPU-stream nodes in mixed CPU+GPU `per_node` runs: how much of the node ran concurrently with GPU kernels vs. sat on the critical path leaving the GPU idle waiting on it; `null` for GPU nodes, non-mixed runs, or `per_stage` runs |
 
 Serial pass, from an identical graph where each node is run alone:
 
