@@ -243,6 +243,85 @@ void mlx_perf_round_destroy(mlx_perf_round* round);
 
 Frees a round handle created by `mlx_perf_round_create`. Passing `NULL` is a no-op.
 
+### mlx_perf_diff_measurement_files
+
+```c
+int mlx_perf_diff_measurement_files(const char* baseline_json_path,
+                                    const char* candidate_json_path,
+                                    const char* report_title,
+                                    const char* output_directory,
+                                    const char* report_file_base,
+                                    double relative_threshold,
+                                    double absolute_threshold_us,
+                                    mlx_perf_profile_diff_summary* summary_out);
+```
+
+Compares two schema-v2 measurement JSON files and writes `<output_directory>/<report_file_base>.json`, `.html`, and `.md`. Non-positive threshold arguments fall back to defaults (`0.03` relative, `25.0` µs absolute). `summary_out` may be `NULL`. Returns `0` on success.
+
+### mlx_perf_audit_multi_row_scaling
+
+```c
+int mlx_perf_audit_multi_row_scaling(const char* base_json_path,
+                                     const char* wide_json_path,
+                                     int base_row_count,
+                                     int wide_row_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     mlx_perf_multi_row_audit_summary* summary_out);
+```
+
+Compares an `M = base_row_count` capture against an `M = wide_row_count` capture to detect linear weight re-read scaling and multi-row fused-kernel fallbacks, writing `<output_directory>/<report_file_base>.json` and `.html`. `summary_out` may be `NULL`. Returns `0` on success.
+
+### mlx_perf_simulate_speculative_plan_to_report
+
+```c
+int mlx_perf_simulate_speculative_plan_to_report(
+    const mlx_perf_speculative_plan_input* input,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    mlx_perf_speculative_plan_summary* summary_out);
+```
+
+Evaluates the analytical speculative decoding cost model across draft depths `0..D_max`, solves the exact auto-park break-even acceptance rate, ranks component sensitivities, and writes `<output_directory>/<report_file_base>.json` and `.html`. `summary_out` may be `NULL`. Returns `0` on success.
+
+### mlx_perf_find_crossover_to_report
+
+```c
+int mlx_perf_find_crossover_to_report(const char* parameter_name,
+                                      double range_low,
+                                      double range_high,
+                                      double min_step,
+                                      mlx_perf_build_graph_for_param_fn baseline_builder,
+                                      void* baseline_payload,
+                                      mlx_perf_build_graph_for_param_fn candidate_builder,
+                                      void* candidate_payload,
+                                      const char* report_title,
+                                      const char* output_directory,
+                                      const char* report_file_base,
+                                      mlx_perf_crossover_summary* summary_out);
+```
+
+Runs a bracketed binary interleaved comparison search over `[range_low, range_high]` to locate the break-even crossover interval where the candidate flips from slower to faster than the baseline, writing `<output_directory>/<report_file_base>.json` and `.html`. `summary_out` may be `NULL`. Returns `0` on success.
+
+### mlx_perf_sweep_kernel_variants_to_report
+
+```c
+int mlx_perf_sweep_kernel_variants_to_report(
+    const mlx_perf_variant* baseline,
+    const mlx_perf_variant* candidates,
+    size_t candidate_count,
+    int round_count,
+    double max_allowed_output_difference,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    mlx_perf_kernel_variant_sweep_summary* summary_out);
+```
+
+Runs an interleaved template-parameter sweep over `baseline` plus `candidate_count` candidate variants, checks output agreement against `baseline`, annotates barrier-vs-SRAM tradeoffs, and writes `<output_directory>/<report_file_base>.json` and `.html`. `summary_out` may be `NULL`. Returns `0` on success.
+
 ## Types
 
 ### mlx_perf_build_graph_fn
@@ -573,6 +652,104 @@ typedef struct mlx_perf_round_summary {
 ```
 
 Headline figures returned by `mlx_perf_round_finish_to_report`: total wall time, union GPU busy time, GPU idle gap, GPU utilization share, blocking host wait time, stage count, command buffer count, and repeated heavyweight projection warnings.
+
+### mlx_perf_profile_diff_summary
+
+```c
+typedef struct mlx_perf_profile_diff_summary {
+  int overall_verdict;
+  double job_wall_delta_us;
+  double gpu_execution_delta_us;
+  int executed_node_count_delta;
+  int regressed_group_count;
+  int improved_group_count;
+  int resolved_finding_count;
+  int new_finding_count;
+} mlx_perf_profile_diff_summary;
+```
+
+Headline summary returned by `mlx_perf_diff_measurement_files`. `overall_verdict` is `-1` (faster), `0` (unchanged), or `1` (regressed).
+
+### mlx_perf_multi_row_audit_summary
+
+```c
+typedef struct mlx_perf_multi_row_audit_summary {
+  int base_executed_node_count;
+  int wide_executed_node_count;
+  int vanished_custom_kernel_count;
+  int finding_count;
+} mlx_perf_multi_row_audit_summary;
+```
+
+Headline counts returned by `mlx_perf_audit_multi_row_scaling`.
+
+### mlx_perf_speculative_plan_input
+
+```c
+typedef struct mlx_perf_speculative_plan_input {
+  double plain_decode_1_us;
+  const double* verify_latency_by_rows_us;
+  size_t verify_latency_count;
+  double draft_step_us;
+  double kept_row_sync_us;
+  const double* conditional_acceptance_probs;
+  size_t conditional_acceptance_count;
+  double uniform_acceptance_probability;
+} mlx_perf_speculative_plan_input;
+```
+
+Measured component timings and acceptance probabilities passed into `mlx_perf_simulate_speculative_plan_to_report`.
+
+### mlx_perf_speculative_plan_summary
+
+```c
+typedef struct mlx_perf_speculative_plan_summary {
+  int optimal_depth;
+  int recommended_verify_width_cap;
+  int should_auto_park;
+  double plain_decode_tokens_per_second;
+  double optimal_tokens_per_second;
+  double speedup_vs_plain_decode;
+  double break_even_acceptance_probability;
+} mlx_perf_speculative_plan_summary;
+```
+
+Headline frontier metrics returned by `mlx_perf_simulate_speculative_plan_to_report`.
+
+### mlx_perf_build_graph_for_param_fn
+
+```c
+typedef int (*mlx_perf_build_graph_for_param_fn)(mlx_vector_array fresh_outputs,
+                                                 double parameter_value,
+                                                 void* builder_payload);
+```
+
+Parameterized graph builder callback used by `mlx_perf_find_crossover_to_report`.
+
+### mlx_perf_crossover_summary
+
+```c
+typedef struct mlx_perf_crossover_summary {
+  int status;
+  int probe_count;
+  double last_baseline_win;
+  double first_candidate_win;
+} mlx_perf_crossover_summary;
+```
+
+Headline bracket summary returned by `mlx_perf_find_crossover_to_report`. `status` is `0` (found), `1` (candidate always faster), `2` (candidate always slower), or `3` (inconclusive endpoints).
+
+### mlx_perf_kernel_variant_sweep_summary
+
+```c
+typedef struct mlx_perf_kernel_variant_sweep_summary {
+  int variant_count;
+  int winning_index;
+  double best_speedup_vs_baseline;
+} mlx_perf_kernel_variant_sweep_summary;
+```
+
+Headline ranking summary returned by `mlx_perf_sweep_kernel_variants_to_report`.
 
 ## Constants
 

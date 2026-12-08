@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/profile-diff-record.schema.json",
+  "title": "mlx-performance-profiler profile diff record, schema version 2",
+  "description": "Before-vs-after profile diff and regression verdict emitted by mlx_perf_diff_measurement_files and mlx_perf_diff (#74).",
+  "type": "object",
+  "required": [
+    "advisor_diff",
+    "baseline_variant",
+    "candidate_variant",
+    "improved_group_count",
+    "kind",
+    "operation_groups",
+    "overall_verdict",
+    "regressed_group_count",
+    "schema_version",
+    "thresholds",
+    "top_level"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "kind": { "const": "profile_diff" },
+    "baseline_variant": { "type": "string" },
+    "candidate_variant": { "type": "string" },
+    "overall_verdict": { "enum": ["faster", "unchanged", "regressed"] },
+    "thresholds": {
+      "type": "object",
+      "required": ["absolute_us", "relative_change"],
+      "properties": {
+        "relative_change": { "type": "number" },
+        "absolute_us": { "type": "number" }
+      }
+    },
+    "top_level": { "type": "object" },
+    "operation_groups": { "type": "array", "items": { "type": "object" } },
+    "regressed_group_count": { "type": "integer" },
+    "improved_group_count": { "type": "integer" },
+    "advisor_diff": {
+      "type": "object",
+      "required": ["new_findings", "persisting_findings", "resolved_findings"],
+      "properties": {
+        "resolved_findings": { "type": "array" },
+        "persisting_findings": { "type": "array" },
+        "new_findings": { "type": "array" }
+      }
+    }
+  }
+}

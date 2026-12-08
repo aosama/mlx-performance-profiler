@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/speculative-plan-record.schema.json",
+  "title": "mlx-performance-profiler speculative decoding plan record, schema version 2",
+  "description": "Analytical depth frontier, auto-park break-even threshold, and component sensitivity ranking emitted by mlx_perf_simulate_speculative_plan_to_report (#77).",
+  "type": "object",
+  "required": [
+    "break_even_acceptance_probability",
+    "depth_curve",
+    "kind",
+    "optimal_depth",
+    "optimal_tokens_per_second",
+    "plain_decode_tokens_per_second",
+    "recommended_verify_width_cap",
+    "schema_version",
+    "sensitivity_table",
+    "should_auto_park",
+    "speedup_vs_plain_decode"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "kind": { "const": "speculative_plan" },
+    "plain_decode_tokens_per_second": { "type": "number" },
+    "optimal_depth": { "type": "integer" },
+    "recommended_verify_width_cap": { "type": "integer" },
+    "optimal_tokens_per_second": { "type": "number" },
+    "speedup_vs_plain_decode": { "type": "number" },
+    "should_auto_park": { "type": "boolean" },
+    "break_even_acceptance_probability": { "type": "number" },
+    "depth_curve": { "type": "array", "items": { "type": "object" } },
+    "sensitivity_table": { "type": "array", "items": { "type": "object" } }
+  }
+}
