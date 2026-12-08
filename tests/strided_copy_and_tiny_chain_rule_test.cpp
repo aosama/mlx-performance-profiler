@@ -165,6 +165,22 @@ void should_not_flag_contiguous_copy_or_compute_dominated_chain() {
   EXPECT_TRUE(run_rule(run).empty());
 }
 
+void should_not_flag_sub_microsecond_or_tiny_strided_custom_kernel() {
+  VariantMeasurement run;
+  const int strided_slice = advisor_fixture::append_node(
+      run, {"BC", "Slice", {1, 2048, 4}, "[1, 2048, 4]", "bfloat16",
+            16'384, 0, {}, 0.0, 0.0, 43.5, 0, 0, false, 0.0, 0, false, "", false, false});
+  // 0.0 µs measured GPU compute and 32 KiB total moved bytes: must NOT fire
+  // even when isolated serial duration is 180.5 µs.
+  advisor_fixture::append_node(
+      run, {"BD", "CustomKernel", {1, 2048, 4}, "[1, 2048, 4]", "bfloat16",
+            16'384, 0, {strided_slice}, 0.0, 1.0, 180.5, 16'384, 16'384, false, 0.0, 8, true,
+            "custom_kernel_lane_mixing_gate", true, true});
+  advisor_fixture::finalize_run(run);
+
+  EXPECT_TRUE(run_rule(run).empty());
+}
+
 } // namespace
 
 int main() {
@@ -174,5 +190,6 @@ int main() {
       TEST_CASE(should_capture_non_row_contiguous_flags_on_real_mlx_transpose_and_last_axis_slice),
       TEST_CASE(should_still_detect_launch_dominated_tail_after_compute_heavy_head),
       TEST_CASE(should_not_flag_contiguous_copy_or_compute_dominated_chain),
+      TEST_CASE(should_not_flag_sub_microsecond_or_tiny_strided_custom_kernel),
   });
 }

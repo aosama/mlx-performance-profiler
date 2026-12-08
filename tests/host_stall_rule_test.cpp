@@ -92,6 +92,30 @@ void should_ignore_warm_up_pass_and_fast_host_builds() {
   EXPECT_TRUE(run_rule(run).empty());
 }
 
+void should_not_double_count_mid_build_gpu_wait_as_host_graph_build_bottleneck() {
+  VariantMeasurement run;
+  advisor_fixture::append_node(
+      run, {"M0", "Matmul", {1, 64, 2048}, "[1, 64, 2048]", "bfloat16", 262'144, 0, {}, 7000.0});
+  advisor_fixture::finalize_run(run);
+
+  // Build call wall = 12.24 ms, of which 11.89 ms was a blocking GPU wait
+  // (11.50 ms productive GPU work + 0.39 ms sync bubble) and only 0.35 ms was
+  // pure host CPU graph construction (~1.9% of 18.5 ms total GPU compute).
+  GraphBuildPass job_wall_pass;
+  job_wall_pass.pass_name = "job_wall";
+  job_wall_pass.call_microseconds = {12'240.0, 12'240.0};
+  job_wall_pass.mid_build_blocking_wait_count = 2;
+  job_wall_pass.mid_build_blocking_wait_microseconds = 23'780.0;
+  job_wall_pass.mid_build_gpu_busy_microseconds = 23'000.0;
+  run.graph_build_passes = {job_wall_pass};
+
+  const std::vector<AdvisorFinding> findings = run_rule(run);
+  EXPECT_TRUE(findings.size() == 1);
+  EXPECT_TRUE(findings[0].rule_id == "mid_graph_sync_during_build");
+  EXPECT_NEAR(findings[0].estimated_savings_microseconds, 390.0, 1e-6);
+  EXPECT_TRUE(findings[0].evidence.count("mid_build_gpu_busy_per_call_us") == 1);
+}
+
 } // namespace
 
 int main() {
@@ -99,5 +123,6 @@ int main() {
       TEST_CASE(should_flag_host_graph_build_bottleneck_and_rank_top_host_spans),
       TEST_CASE(should_flag_blocking_mid_graph_sync_during_build),
       TEST_CASE(should_ignore_warm_up_pass_and_fast_host_builds),
+      TEST_CASE(should_not_double_count_mid_build_gpu_wait_as_host_graph_build_bottleneck),
   });
 }

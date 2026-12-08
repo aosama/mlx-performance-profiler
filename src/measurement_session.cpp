@@ -23,7 +23,11 @@ constexpr std::uint64_t MLX_BOUND_INPUT_COMMIT_THRESHOLD_BYTES = 50ULL * 1024ULL
 
 void annotate_forced_command_buffer_commits(SubmissionRecord& submission_record,
                                             const CapturedGraph& timeline_graph) {
-  if (submission_record.command_buffers.size() <= 1) {
+  // Multi-stream graphs (e.g. CPU Load stream feeding GPU compute stream)
+  // legitimately commit command buffers at cross-stream sync boundaries; only
+  // attribute splits to MLX's 50 MiB bound-input threshold on single-stream
+  // GPU graphs where cross-stream boundaries are absent.
+  if (submission_record.command_buffers.size() <= 1 || timeline_graph.stream_count > 1) {
     return;
   }
   std::uint64_t largest_node_input_bytes = 0;

@@ -214,6 +214,7 @@
               "mid_build_blocking_wait_us",
               "mid_build_blocking_waits",
               "mid_build_command_buffers",
+              "mid_build_gpu_busy_us",
               "pass",
               "total_us"
             ],
@@ -245,6 +246,9 @@
                 "type": "integer"
               },
               "mid_build_blocking_wait_us": {
+                "type": "number"
+              },
+              "mid_build_gpu_busy_us": {
                 "type": "number"
               },
               "host_spans": {

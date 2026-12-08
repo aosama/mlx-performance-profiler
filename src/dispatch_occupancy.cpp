@@ -51,7 +51,6 @@ const char* dispatch_grid_unit_name(DispatchGridUnit grid_unit) {
 OccupancyBounds estimate_occupancy_bounds(const KernelDispatch& kernel_dispatch,
                                           const GpuDeviceFacts& gpu_device_facts) {
   constexpr std::uint64_t DEFAULT_THREADGROUP_SRAM_CAP_BYTES = 32768;
-  constexpr std::uint64_t HIGH_SRAM_CLIFF_BYTES = 12288;
   constexpr std::uint64_t LOW_MAX_THREADS_REGISTER_CLIFF = 256;
 
   OccupancyBounds bounds;
@@ -61,9 +60,9 @@ OccupancyBounds estimate_occupancy_bounds(const KernelDispatch& kernel_dispatch,
   if (kernel_dispatch.threadgroup_memory_bytes > 0) {
     bounds.max_threadgroups_per_core_by_sram = static_cast<int>(
         device_sram_bytes / kernel_dispatch.threadgroup_memory_bytes);
-    bounds.is_sram_occupancy_limited =
-        kernel_dispatch.threadgroup_memory_bytes >= HIGH_SRAM_CLIFF_BYTES ||
-        bounds.max_threadgroups_per_core_by_sram <= 2;
+    // 2+ resident threadgroups per core already allows latency hiding across
+    // threadgroups; only > half of per-core SRAM (<= 1 TG/core) is a cliff.
+    bounds.is_sram_occupancy_limited = bounds.max_threadgroups_per_core_by_sram <= 1;
   }
   bounds.is_register_pressure_suspected =
       kernel_dispatch.max_threads_per_threadgroup > 0 &&

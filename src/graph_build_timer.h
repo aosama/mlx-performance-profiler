@@ -27,6 +27,10 @@ struct GraphBuildPass {
   int mid_build_command_buffer_count = 0;
   int mid_build_blocking_wait_count = 0;
   double mid_build_blocking_wait_microseconds = 0.0;
+  // Productive GPU busy time overlapped inside build calls, measured from the
+  // union of mid-build command buffer GPU windows. Lets advisor rules separate
+  // actual GPU work from CPU/GPU synchronization bubbles.
+  double mid_build_gpu_busy_microseconds = 0.0;
   std::vector<HostSpan> host_spans;
 };
 
@@ -48,6 +52,7 @@ class TimedGraphFactory final : public GraphFactory {
 
  private:
   void record_call(double call_microseconds,
+                   double mid_build_gpu_busy_microseconds,
                    const SubmissionRecord& mid_build_submissions,
                    std::vector<HostSpan> call_host_spans) const;
 

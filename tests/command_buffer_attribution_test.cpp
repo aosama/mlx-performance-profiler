@@ -92,6 +92,23 @@ void should_not_flag_single_unsplit_command_buffer() {
   EXPECT_TRUE(run_rule(run).empty());
 }
 
+void should_not_flag_overlapping_forced_commits_with_tiny_gap() {
+  VariantMeasurement run;
+  advisor_fixture::append_node(
+      run, {"G0", "QuantizedMatmul", {2048, 512}, "[2048, 512]", "bfloat16",
+            2ULL * 1024 * 1024, 0, {}, 7000.0});
+  advisor_fixture::finalize_run(run);
+  run.unsplit_submission_record.committed_command_buffer_count = 4;
+  run.unsplit_submission_record.total_command_buffer_gap_microseconds = 52.6;
+  run.unsplit_submission_record.command_buffers = {
+      {0, 0.0, 148.5, 12011.5, 148.5, 0.0, 259'725'316, "bound_input_bytes_exceeded"},
+      {1, 38.5, 7694.5, 13843.6, 7656.0, 0.0, 259'725'316, "bound_input_bytes_exceeded"},
+      {2, 80.6, 13844.4, 14698.4, 13763.8, 0.75, 259'725'316, "bound_input_bytes_exceeded"},
+      {3, 82.9, 14750.2, 14750.2, 14667.3, 51.85, 259'725'316, ""},
+  };
+  EXPECT_TRUE(run_rule(run).empty());
+}
+
 } // namespace
 
 int main() {
@@ -99,5 +116,6 @@ int main() {
       TEST_CASE(should_flag_fragmented_eval_with_50_mb_forced_commits_and_serialize_buffers),
       TEST_CASE(should_record_command_buffer_records_during_live_mlx_eval),
       TEST_CASE(should_not_flag_single_unsplit_command_buffer),
+      TEST_CASE(should_not_flag_overlapping_forced_commits_with_tiny_gap),
   });
 }

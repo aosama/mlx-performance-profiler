@@ -45,14 +45,14 @@ void should_flag_1_threadgroup_helper_bubble_rolled_up_across_layers() {
   EXPECT_TRUE(findings[0].estimated_savings_microseconds >= 250.0);
 }
 
-void should_flag_high_coverage_custom_kernel_with_very_low_achieved_roofline() {
+void should_flag_high_coverage_custom_kernel_with_declared_low_achieved_roofline() {
   VariantMeasurement run;
-  // 64 TGs on 32 cores (100% coverage), 500 µs compute, but only 8 MiB total traffic
-  // (at 400 GB/s ceiling, 8 MiB needs only 20 µs -> 4% data_movement_share).
+  // 64 TGs on 32 cores (100% coverage), 500 µs compute, declared low arithmetic
+  // (5% of 20 TFLOP/s = 5e8 ops) and low memory traffic (4% of 400 GB/s).
   advisor_fixture::append_node(
       run, {"K0", "CustomKernel", {1, 4, 2048}, "[1, 4, 2048]", "bfloat16",
             4ULL * 1024 * 1024, 0, {}, 500.0, 2.0, 510.0,
-            4ULL * 1024 * 1024, 4ULL * 1024 * 1024, false, 0.0, 64, true,
+            4ULL * 1024 * 1024, 4ULL * 1024 * 1024, true, 5e8, 64, true,
             "custom_kernel_spilling_proj", true, false, 0, 0, 0, 0.0, 384});
   advisor_fixture::finalize_run(run, 32);
 
@@ -61,6 +61,45 @@ void should_flag_high_coverage_custom_kernel_with_very_low_achieved_roofline() {
   EXPECT_TRUE(findings[0].rule_id == "suspected_register_spill");
   EXPECT_TRUE(findings[0].evidence.at("max_threads_per_threadgroup") == "384");
   EXPECT_TRUE(findings[0].estimated_savings_microseconds >= 200.0);
+}
+
+void should_emit_info_undeclared_work_instead_of_spill_when_flops_are_unknown() {
+  VariantMeasurement run;
+  // CustomKernel with 4 ms GPU compute and 22% bandwidth share, but NO declared
+  // FLOP count: must emit info undeclared_custom_kernel_work, NEVER spill.
+  advisor_fixture::append_node(
+      run, {"T", "CustomKernel", {2048, 512}, "[2048, 512]", "bfloat16",
+            2ULL * 2048 * 512, 0, {}, 4000.0, 2.0, 5000.0,
+            128ULL * 1024 * 1024, 2ULL * 2048 * 512, false, 0.0, 6144, true,
+            "custom_kernel_sorted_expert_gemm", true, false, 0, 0, 0, 0.0, 1024});
+  advisor_fixture::finalize_run(run, 16);
+
+  const std::vector<AdvisorFinding> findings = run_rule(run);
+  EXPECT_TRUE(findings.size() == 1);
+  EXPECT_TRUE(findings[0].rule_id == "undeclared_custom_kernel_work");
+  EXPECT_TRUE(findings[0].severity == AdvisorSeverity::info);
+  EXPECT_NEAR(findings[0].estimated_savings_microseconds, 0.0, 1e-9);
+}
+
+void should_not_flag_sub_microsecond_kernel_or_multi_dispatch_gemm_as_serial_bubble() {
+  VariantMeasurement run;
+  // 0.0 µs measured GPU compute with 715 µs isolated serial sync must NOT fire.
+  advisor_fixture::append_node(
+      run, {"AA", "CustomKernel", {1, 256}, "[1, 256]", "uint32",
+            1'024, 0, {}, 0.0, 1.0, 715.9, 2'048, 1'024, false, 0.0, 1, true,
+            "custom_kernel_tile_list"});
+  // Multi-dispatch node: main dispatch fills 512 TGs (100% cores), epilogue uses 2 TGs.
+  const int splitk = advisor_fixture::append_node(
+      run, {"AZ", "QuantizedMatmul", {2048, 256}, "[2048, 256]", "bfloat16",
+            1ULL * 1024 * 1024, 0, {}, 500.0, 2.0, 520.0, 80ULL * 1024 * 1024,
+            1ULL * 1024 * 1024, true, 1e9, 512, true});
+  KernelDispatch epilogue_dispatch;
+  epilogue_dispatch.grid = {2, 1, 1};
+  epilogue_dispatch.threads_per_threadgroup = {256, 1, 1};
+  run.serial_telemetry.attributed_nodes[splitk].kernel_dispatches.push_back(epilogue_dispatch);
+  advisor_fixture::finalize_run(run, 16);
+
+  EXPECT_TRUE(run_rule(run).empty());
 }
 
 // --- edge / boundary ---
@@ -96,7 +135,9 @@ void should_not_flag_well_saturated_high_coverage_custom_kernel() {
 int main() {
   return test_harness::run_all({
       TEST_CASE(should_flag_1_threadgroup_helper_bubble_rolled_up_across_layers),
-      TEST_CASE(should_flag_high_coverage_custom_kernel_with_very_low_achieved_roofline),
+      TEST_CASE(should_flag_high_coverage_custom_kernel_with_declared_low_achieved_roofline),
+      TEST_CASE(should_emit_info_undeclared_work_instead_of_spill_when_flops_are_unknown),
+      TEST_CASE(should_not_flag_sub_microsecond_kernel_or_multi_dispatch_gemm_as_serial_bubble),
       TEST_CASE(should_no_op_gracefully_when_gpu_core_count_is_unknown),
       TEST_CASE(should_not_flag_well_saturated_high_coverage_custom_kernel),
   });

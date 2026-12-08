@@ -10,7 +10,9 @@
 namespace mlx_perf {
 namespace {
 
-constexpr double MIN_STRIDED_CUSTOM_KERNEL_COST_MICROSECONDS = 20.0;
+constexpr double MIN_STRIDED_CUSTOM_KERNEL_COST_MICROSECONDS = 50.0;
+constexpr std::uint64_t MIN_STRIDED_CONSUMER_BYTES = 256ULL * 1024ULL;
+constexpr double MIN_HIDDEN_COPY_COST_MICROSECONDS = 20.0;
 constexpr std::size_t MIN_OVERHEAD_CHAIN_LENGTH = 3;
 constexpr std::size_t SMALL_OP_MAX_OUTPUT_BYTES = 4ULL * 1024ULL * 1024ULL;
 constexpr double MIN_CHAIN_OVERHEAD_MICROSECONDS = 25.0;
@@ -115,9 +117,18 @@ void evaluate_non_contiguous_inputs(const PlanAdvisorContext& advisor_context,
     const bool is_strided_custom_or_compiled =
         graph_node->op_name == "CustomKernel" || graph_node->op_name.rfind("Compiled", 0) == 0;
     const double node_cost_us = advisor_context.node_position_to_cost_microseconds[node_position];
-    if (!is_hidden_copy &&
-        (!is_strided_custom_or_compiled ||
-         node_cost_us < MIN_STRIDED_CUSTOM_KERNEL_COST_MICROSECONDS)) {
+    const std::uint64_t copy_bytes =
+        graph_node->work.bytes_read + graph_node->work.bytes_written > 0
+            ? graph_node->work.bytes_read + graph_node->work.bytes_written
+            : 2ULL * static_cast<std::uint64_t>(graph_node->output_bytes);
+    if (is_hidden_copy) {
+      if (node_cost_us < MIN_HIDDEN_COPY_COST_MICROSECONDS &&
+          copy_bytes < MIN_STRIDED_CONSUMER_BYTES) {
+        continue;
+      }
+    } else if (!is_strided_custom_or_compiled ||
+               node_cost_us < MIN_STRIDED_CUSTOM_KERNEL_COST_MICROSECONDS ||
+               copy_bytes < MIN_STRIDED_CONSUMER_BYTES) {
       continue;
     }
     const int strided_producer = find_first_strided_producer(advisor_context, node_position);

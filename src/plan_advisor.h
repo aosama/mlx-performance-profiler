@@ -4,6 +4,7 @@
 // over a measured MLX execution DAG and rank actionable optimization findings
 // by estimated GPU time and memory traffic savings (#75). Pure: no GPU, no files.
 
+#include "advisor_foundations.h"
 #include "gpu_timeline.h"
 #include "graph_build_timer.h"
 #include "graph_model.h"
@@ -64,6 +65,8 @@ struct PlanAdvisorContext {
   // Kernel launch count from the serial pass; -1 when the serial pass did not match.
   std::vector<int> node_position_to_launch_count;
   std::vector<WorkJudgement> node_position_to_work_judgement;
+  // Grounded per-node semantics, cost provenance, stats completeness, and dispatch bounds.
+  std::vector<NodeExecutionProfile> node_position_to_profile;
   // Total reference execution time (GPU compute in per_node runs, else serial total).
   double total_reference_microseconds = 0.0;
 };

@@ -2,6 +2,7 @@
 
 #include "advisor_rules/async_pipelining_rule.h"
 #include "advisor_rules/command_buffer_fragmentation_rule.h"
+#include "advisor_rules/cross_stream_stall_rule.h"
 #include "advisor_rules/gemm_fusion_readiness_rule.h"
 #include "advisor_rules/host_stall_rule.h"
 #include "advisor_rules/memory_access_path_rule.h"
@@ -39,35 +40,6 @@ int severity_rank(AdvisorSeverity severity) {
     case AdvisorSeverity::info: break;
   }
   return 0;
-}
-
-double resolve_node_cost_microseconds(const GpuTimeline& gpu_timeline,
-                                      std::size_t node_position,
-                                      const NodeTelemetry* serial_node) {
-  const NodeTimeline& node_timeline = gpu_timeline.nodes[node_position];
-  if (gpu_timeline.granularity == TimelineGranularity::per_node &&
-      node_timeline.breakdown.compute_microseconds > 0.0) {
-    return node_timeline.breakdown.compute_microseconds;
-  }
-  if (serial_node != nullptr && serial_node->duration_microseconds > 0.0) {
-    return serial_node->duration_microseconds;
-  }
-  return node_timeline.breakdown.compute_microseconds;
-}
-
-double resolve_lowest_core_coverage(const NodeTelemetry* serial_node, int gpu_core_count) {
-  if (serial_node == nullptr || serial_node->kernel_dispatches.empty() || gpu_core_count <= 0) {
-    return -1.0;
-  }
-  double lowest_coverage = 1.0;
-  for (const KernelDispatch& kernel_dispatch : serial_node->kernel_dispatches) {
-    const double dispatch_coverage =
-        gpu_core_coverage(count_threadgroups(kernel_dispatch), gpu_core_count);
-    if (dispatch_coverage >= 0.0 && dispatch_coverage < lowest_coverage) {
-      lowest_coverage = dispatch_coverage;
-    }
-  }
-  return lowest_coverage;
 }
 
 void build_consumer_adjacency(const GpuTimeline& gpu_timeline,
@@ -170,7 +142,7 @@ PlanAdvisorContext build_plan_advisor_context(
   PlanAdvisorContext context{timeline_graph, gpu_timeline, serial_telemetry,
                              job_totals, machine_ceilings, operation_totals,
                              graph_build_passes, unsplit_submission_record,
-                             {}, {}, {}, {}, {}, 0.0};
+                             {}, {}, {}, {}, {}, {}, 0.0};
   build_consumer_adjacency(gpu_timeline, context.node_position_to_consumers);
   const std::size_t node_count = gpu_timeline.nodes.size();
   const int gpu_core_count = serial_telemetry.gpu_device_facts.gpu_core_count;
@@ -178,6 +150,7 @@ PlanAdvisorContext build_plan_advisor_context(
   context.node_position_to_lowest_core_coverage.resize(node_count, -1.0);
   context.node_position_to_launch_count.resize(node_count, -1);
   context.node_position_to_work_judgement.resize(node_count);
+  context.node_position_to_profile.resize(node_count);
 
   double summed_cost_microseconds = 0.0;
   for (std::size_t node_position = 0; node_position < node_count; ++node_position) {
@@ -185,15 +158,16 @@ PlanAdvisorContext build_plan_advisor_context(
     const NodeTelemetry* serial_node = graph_node != nullptr
         ? find_attributed_node(serial_telemetry, node_position, graph_node->op_name)
         : nullptr;
-    const double node_cost = resolve_node_cost_microseconds(gpu_timeline, node_position, serial_node);
-    context.node_position_to_cost_microseconds[node_position] = node_cost;
-    summed_cost_microseconds += node_cost;
-    context.node_position_to_lowest_core_coverage[node_position] =
-        resolve_lowest_core_coverage(serial_node, gpu_core_count);
-    context.node_position_to_launch_count[node_position] =
-        serial_node != nullptr ? static_cast<int>(serial_node->kernel_dispatches.size()) : -1;
-    context.node_position_to_work_judgement[node_position] =
+    const WorkJudgement judgement =
         judge_node(gpu_timeline, node_position, serial_telemetry, machine_ceilings);
+    const NodeExecutionProfile profile = build_node_execution_profile(
+        gpu_timeline, node_position, serial_node, judgement, gpu_core_count);
+    context.node_position_to_work_judgement[node_position] = judgement;
+    context.node_position_to_profile[node_position] = profile;
+    context.node_position_to_cost_microseconds[node_position] = profile.cost_microseconds;
+    context.node_position_to_lowest_core_coverage[node_position] = profile.lowest_core_coverage;
+    context.node_position_to_launch_count[node_position] = profile.launch_count;
+    summed_cost_microseconds += profile.cost_microseconds;
   }
   context.total_reference_microseconds = gpu_timeline.measured_gpu_compute_microseconds > 0.0
       ? gpu_timeline.measured_gpu_compute_microseconds
@@ -216,6 +190,7 @@ std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_c
     evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
     evaluate_occupancy_cliff_rule(advisor_context, findings);
     evaluate_gemm_fusion_readiness_rule(advisor_context, findings);
+    evaluate_cross_stream_stall_rule(advisor_context, findings);
   }
   evaluate_host_stall_rule(advisor_context, findings);
   evaluate_async_pipelining_rule(advisor_context, findings);

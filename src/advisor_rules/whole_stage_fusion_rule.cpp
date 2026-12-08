@@ -24,23 +24,25 @@ const std::set<std::string_view> HEAVYWEIGHT_NON_FUSIBLE_OPS = {
 // (<25% core coverage) or is neither bandwidth- nor arithmetic-limited.
 bool is_fusion_candidate(const PlanAdvisorContext& advisor_context, int node_position) {
   const GraphNode* graph_node = advisor_context.gpu_timeline.nodes[node_position].node;
-  if (graph_node == nullptr || HEAVYWEIGHT_NON_FUSIBLE_OPS.contains(graph_node->op_name)) {
+  const NodeExecutionProfile& profile = advisor_context.node_position_to_profile[node_position];
+  if (graph_node == nullptr || HEAVYWEIGHT_NON_FUSIBLE_OPS.contains(graph_node->op_name) ||
+      profile.semantics.is_opaque_custom_kernel) {
     return false;
   }
   // Zero-launch views (Reshape, Broadcast) already cost no dispatch.
-  if (advisor_context.node_position_to_launch_count[node_position] == 0) {
+  if (profile.launch_count == 0) {
     return false;
   }
   if (graph_node->output_bytes > SMALL_INTERMEDIATE_MAX_BYTES) {
     return false;
   }
-  const double lowest_coverage =
-      advisor_context.node_position_to_lowest_core_coverage[node_position];
   const bool is_under_occupied =
-      lowest_coverage >= 0.0 && lowest_coverage < UNDER_OCCUPIED_CORE_COVERAGE_THRESHOLD;
+      profile.highest_core_coverage >= 0.0 &&
+      profile.highest_core_coverage < UNDER_OCCUPIED_CORE_COVERAGE_THRESHOLD;
   const bool is_launch_bound =
+      profile.work_stats_status == WorkStatisticsStatus::complete &&
       advisor_context.node_position_to_work_judgement[node_position].limited_by ==
-      WorkLimit::neither;
+          WorkLimit::neither;
   return is_under_occupied || is_launch_bound;
 }
 
