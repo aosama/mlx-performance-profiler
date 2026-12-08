@@ -183,6 +183,66 @@ const char* mlx_perf_last_error(void);
 
 The last failure's message on the calling thread, or `""` if none. Valid until the next `mlx_perf_*` call on the same thread. Every message is listed in [Troubleshooting](../troubleshooting.md).
 
+### mlx_perf_begin_host_span
+
+```c
+void mlx_perf_begin_host_span(const char* span_name);
+```
+
+Starts a lightweight thread-local host timing marker (e.g. `"storage_read"`, `"host_routing"`) inside a graph builder or multi-stage round. Zero-cost no-op when no profiler scope is active on the calling thread.
+
+### mlx_perf_end_host_span
+
+```c
+void mlx_perf_end_host_span(void);
+```
+
+Closes the most recently started host span on the calling thread. Safe no-op when no span or recording scope is active.
+
+### mlx_perf_round_create
+
+```c
+mlx_perf_round* mlx_perf_round_create(const char* round_name);
+```
+
+Creates a multi-stage round profiler handle for tracking GPU busy time, host stalls, blocking waits, and repeated heavyweight projections across multiple evaluations in one serving round. Returns `NULL` on failure.
+
+### mlx_perf_round_begin_stage
+
+```c
+int mlx_perf_round_begin_stage(mlx_perf_round* round, const char* stage_name);
+```
+
+Opens a named stage inside `round` (closing any previously open stage). Returns `0` on success.
+
+### mlx_perf_round_end_stage
+
+```c
+int mlx_perf_round_end_stage(mlx_perf_round* round);
+```
+
+Closes the currently open stage inside `round`. Returns `0` on success.
+
+### mlx_perf_round_finish_to_report
+
+```c
+int mlx_perf_round_finish_to_report(mlx_perf_round* round,
+                                    const char* report_title,
+                                    const char* output_directory,
+                                    const char* report_file_base,
+                                    mlx_perf_round_summary* summary_out);
+```
+
+Finishes `round`, writes `<output_directory>/<report_file_base>.html` and `.json`, and fills `summary_out` when non-`NULL`. Returns `0` on success.
+
+### mlx_perf_round_destroy
+
+```c
+void mlx_perf_round_destroy(mlx_perf_round* round);
+```
+
+Frees a round handle created by `mlx_perf_round_create`. Passing `NULL` is a no-op.
+
 ## Types
 
 ### mlx_perf_build_graph_fn
@@ -488,6 +548,31 @@ typedef struct mlx_perf_wire_release_lag {
 ```
 
 The probe's result. `allocation_bytes` is the size measured, rounded down to whole float32 elements. `median_wired_rise_bytes` is how far the wired total rose while the allocation was held. The lags are over the `resolved_count` repetitions whose un-wiring was seen in time, `NaN` when none was. 48 bytes.
+
+### mlx_perf_round
+
+```c
+typedef struct mlx_perf_round mlx_perf_round;
+```
+
+Opaque handle for multi-stage round profiling, created by `mlx_perf_round_create` and freed by `mlx_perf_round_destroy`.
+
+### mlx_perf_round_summary
+
+```c
+typedef struct mlx_perf_round_summary {
+  double round_wall_us;
+  double total_gpu_busy_us;
+  double total_gpu_idle_us;
+  double gpu_utilization_share;
+  double total_blocking_wait_us;
+  int stage_count;
+  int command_buffer_count;
+  int repeated_projection_count;
+} mlx_perf_round_summary;
+```
+
+Headline figures returned by `mlx_perf_round_finish_to_report`: total wall time, union GPU busy time, GPU idle gap, GPU utilization share, blocking host wait time, stage count, command buffer count, and repeated heavyweight projection warnings.
 
 ## Constants
 

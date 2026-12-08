@@ -70,8 +70,9 @@ by the test suite:
 | `peak_memory_bytes` | the highest per-node peak during the serial pass, above the memory already allocated when that pass began |
 | `command_buffers.timeline_pass_observed` | MLX command buffers seen to complete during the timeline pass |
 | `command_buffers.is_lower_bound` | `true` when MLX may have committed buffers the probe never held (stage-timed runs) |
-| `graph_build[]` | per pass (`stream_discovery`, `warm_up`, `job_wall`, `timeline`, `serial`, and `gpu_span` in a comparison): `calls_us`, the time each call spent inside the job's own graph-building code, and `total_us` |
-| `gpu.name`, `gpu.core_count` | the GPU the job ran on, e.g. `"Apple M5 Pro"` with 16 cores; `null` when unknown |
+| `command_buffers.total_gap_us`, `command_buffers.unsplit_buffers[]` | unsplit single-eval command-buffer commit/GPU timings, inter-buffer GPU gaps, and `"bound_input_bytes_exceeded"` forced-commit reasons (#71) |
+| `graph_build[]` | per pass (`stream_discovery`, `warm_up`, `job_wall`, `timeline`, `serial`, and `gpu_span` in a comparison): `calls_us`, `total_us`, `mid_build_command_buffers`, `mid_build_blocking_waits`, `mid_build_blocking_wait_us`, and scoped `host_spans[]` (#78, #82) |
+| `gpu.name`, `gpu.core_count`, `gpu.max_threadgroup_memory_bytes` | the GPU the job ran on, e.g. `"Apple M5 Pro"` with 16 cores and 32768 B max threadgroup SRAM; `null` when unknown |
 | `machine_ceilings` | this machine's ceilings, measured twice per measurement session (once before and once after the passes, the faster of each kept) with MLX's own kernels: `memory_read_bytes_per_second` (the fastest of several reductions over 512 MiB), `arithmetic_operations_per_second` (the fastest of several 4096 × 4096 × 4096 multiplies, two operations per multiply-add) and `arithmetic_dtype` (`"float16"` or `"bfloat16"`, the faster). `null` when not measured |
 | `machine_ceilings.calibration_spread` | the two bracketing calibrations: `memory_before_bytes_per_second`, `memory_after_bytes_per_second`, `arithmetic_before_operations_per_second`, `arithmetic_after_operations_per_second` (each ceiling measured before and after the passes), the two `*_spread_ratio` (faster over slower, at least 1) and `was_busy` (either ratio above 1.10, so the machine was busy). `null` when both brackets did not measure both metrics |
 | `mixed_stream_overlap` | for mixed CPU+GPU graphs: `gpu_busy_us` (union of GPU active intervals), `cpu_stream_busy_us` (union of CPU-stream active intervals), `overlapped_cpu_gpu_us` (intersection: hidden CPU latency), and `gpu_stalled_on_cpu_us` (GPU idle gaps waiting directly on a CPU-stream event). `null` when the graph does not use both a CPU stream and a GPU stream |
@@ -217,6 +218,7 @@ each variant's own file, which the record names.
 | `baseline`, `candidate` | `variant_name`, and `measurement_file`: that variant's measurement file, relative to this one |
 | `metrics.job_wall_us`, `metrics.gpu_span_us`, `metrics.host_submission_us` | one record per metric, below |
 | `output_agreement` | `output_count`, and `max_absolute_difference` between the two variants' outputs (float32); `null` when `comparison_kind` is `"different_work"` |
+| `regression_attribution` | structured occupancy / SRAM / register-pressure diff when candidate reduced `bytes_read` or `threadgroup_count` yet regressed on `gpu_span_us` (#80); `null` otherwise |
 | `memory` | memory judged on the same uninstrumented rounds: `metrics.peak_mlx_active_added_bytes`, `metrics.mlx_held_change_bytes`, `metrics.system_wired_at_end_bytes` (metric records in bytes), and per variant `baseline` and `candidate`: `rounds_crossing_wire_limit`, `rounds_with_compression` and `rounds[]`, each [a run's `memory`](#a-runs-memory); `null` for a record written before 0.6 |
 
 Each metric record:

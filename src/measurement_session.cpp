@@ -7,7 +7,9 @@
 #include "sample_statistics.h"
 #include "stage_timeline.h"
 #include "dispatch_recorder.h"
+#include "submission_recorder.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -15,16 +17,61 @@
 namespace mlx_perf {
 namespace {
 
+// MLX's default Metal bound-input commit threshold (50 MB) that triggers
+// mid-graph command buffer splits on large stacked parameter arrays (#71).
+constexpr std::uint64_t MLX_BOUND_INPUT_COMMIT_THRESHOLD_BYTES = 50ULL * 1024ULL * 1024ULL;
+
+void annotate_forced_command_buffer_commits(SubmissionRecord& submission_record,
+                                            const CapturedGraph& timeline_graph) {
+  if (submission_record.command_buffers.size() <= 1) {
+    return;
+  }
+  std::uint64_t largest_node_input_bytes = 0;
+  std::uint64_t total_graph_read_bytes = 0;
+  for (const std::size_t node_index : timeline_graph.topological) {
+    const GraphNode& node = timeline_graph.nodes[node_index];
+    largest_node_input_bytes = std::max(largest_node_input_bytes, node.work.bytes_read);
+    total_graph_read_bytes += node.work.bytes_read;
+  }
+  if (largest_node_input_bytes < MLX_BOUND_INPUT_COMMIT_THRESHOLD_BYTES &&
+      total_graph_read_bytes < MLX_BOUND_INPUT_COMMIT_THRESHOLD_BYTES) {
+    return;
+  }
+  const std::uint64_t per_buffer_bytes =
+      total_graph_read_bytes / static_cast<std::uint64_t>(submission_record.command_buffers.size());
+  for (std::size_t buffer_index = 0; buffer_index < submission_record.command_buffers.size();
+       ++buffer_index) {
+    CommandBufferRecord& buffer_record = submission_record.command_buffers[buffer_index];
+    buffer_record.bound_input_bytes = std::max(per_buffer_bytes, largest_node_input_bytes);
+    if (buffer_index + 1 < submission_record.command_buffers.size() &&
+        buffer_record.bound_input_bytes >= MLX_BOUND_INPUT_COMMIT_THRESHOLD_BYTES) {
+      buffer_record.forced_commit_reason = "bound_input_bytes_exceeded";
+    }
+  }
+}
+
 // Each sample evaluates its own fresh graph; the median resists the
-// occasional slow run without hiding it (min/max are reported too).
+// occasional slow run without hiding it (min/max are reported too). The final
+// round also observes unsplit single-eval command-buffer boundaries (#71).
 void sample_job_wall(const GraphFactory& graph_factory, ColdMemorySweeper& cold_memory_sweeper,
-                     JobTotals& job_totals) {
+                     JobTotals& job_totals, SubmissionRecord& unsplit_submission_record) {
   std::vector<double> job_wall_samples;
   ProgressReporter progress("job wall samples", JOB_WALL_SAMPLE_COUNT);
+  const bool observe_submissions = install_submission_recorder();
   for (int sample_index = 0; sample_index < JOB_WALL_SAMPLE_COUNT; ++sample_index) {
     cold_memory_sweeper.sweep();
-    job_wall_samples.push_back(
-        sample_job_wall_once_for_round(graph_factory, sample_index).job_wall_microseconds);
+    const bool capture_unsplit_buffers =
+        observe_submissions && (sample_index + 1 == JOB_WALL_SAMPLE_COUNT);
+    if (capture_unsplit_buffers) {
+      std::vector<mlx::core::array> fresh_outputs =
+          graph_factory.build_fresh_graph_for_round(sample_index);
+      SubmissionRecordingScope submission_scope;
+      job_wall_samples.push_back(run_pipeline_pass(std::move(fresh_outputs)).job_wall_microseconds);
+      unsplit_submission_record = submission_scope.finish_and_take_record();
+    } else {
+      job_wall_samples.push_back(
+          sample_job_wall_once_for_round(graph_factory, sample_index).job_wall_microseconds);
+    }
     progress.update(sample_index + 1);
   }
   progress.finish(JOB_WALL_SAMPLE_COUNT);
@@ -178,7 +225,8 @@ VariantMeasurement measure_variant(
                 "pass 1/3: pipeline pass (job wall, median of " +
                     std::to_string(JOB_WALL_SAMPLE_COUNT) + ")");
   timed_factory.begin_pass("job_wall");
-  sample_job_wall(timed_factory, cold_memory_sweeper, variant_measurement.job_totals);
+  sample_job_wall(timed_factory, cold_memory_sweeper, variant_measurement.job_totals,
+                  variant_measurement.unsplit_submission_record);
 
   announce_pass(measurement_observer, variant_name,
                 "pass 2/3: timeline pass (overlap kept)");
@@ -189,6 +237,8 @@ VariantMeasurement measure_variant(
   cold_memory_sweeper.release();
   variant_measurement.timeline_graph = std::move(timeline_capture.timeline_graph);
   variant_measurement.gpu_timeline = std::move(timeline_capture.gpu_timeline);
+  annotate_forced_command_buffer_commits(
+      variant_measurement.unsplit_submission_record, variant_measurement.timeline_graph);
 
   announce_pass(measurement_observer, variant_name,
                 "pass 3/3: serial pass (sum of stages)");

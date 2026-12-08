@@ -8,14 +8,20 @@
 
 #include <cuda.h>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace mlx_perf {
 
+struct GraphLaunchEntry {
+  std::uint32_t correlation_id = 0;
+  double commit_host_seconds = 0.0;
+};
+
 struct SubmissionRecordingScope::RecordingState {
   // Each graph launch's CUPTI correlation id, watched in cupti_session until
   // its GPU span is read.
-  std::vector<std::uint32_t> launch_correlation_ids;
+  std::vector<GraphLaunchEntry> launch_entries;
   int blocking_wait_count = 0;
   double blocking_wait_microseconds = 0.0;
   EvaluationBoundaryListener* evaluation_boundary_listener = nullptr;
@@ -32,7 +38,8 @@ using ActiveRecording = SubmissionSlots::ActiveRecording;
 thread_local double wait_started_seconds = 0.0;
 
 void record_graph_launch(RecordingState& recording_state, const DriverCall& driver_call) {
-  recording_state.launch_correlation_ids.push_back(driver_call.correlation_id);
+  recording_state.launch_entries.push_back(
+      {driver_call.correlation_id, current_gpu_host_seconds()});
   watch_gpu_activity(driver_call.correlation_id);
 }
 
@@ -121,8 +128,8 @@ SubmissionRecordingScope::SubmissionRecordingScope(RecordingReach recording_reac
 // watched ones are given up.
 SubmissionRecordingScope::~SubmissionRecordingScope() {
   SubmissionSlots::swap_open_recording(recording_reach_, enclosing_recording_state_);
-  for (const std::uint32_t correlation_id : recording_state_->launch_correlation_ids) {
-    take_gpu_activity_span(correlation_id);
+  for (const GraphLaunchEntry& entry : recording_state_->launch_entries) {
+    take_gpu_activity_span(entry.correlation_id);
   }
 }
 
@@ -142,11 +149,38 @@ SubmissionRecord SubmissionRecordingScope::finish_and_take_record() {
   flush_gpu_activity();
   SubmissionRecord submission_record;
   submission_record.committed_command_buffer_count =
-      static_cast<int>(recording_state_->launch_correlation_ids.size());
-  for (const std::uint32_t correlation_id : recording_state_->launch_correlation_ids) {
-    const GpuActivitySpan activity_span = take_gpu_activity_span(correlation_id);
+      static_cast<int>(recording_state_->launch_entries.size());
+  const double origin_seconds = recording_state_->launch_entries.empty()
+      ? 0.0
+      : recording_state_->launch_entries.front().commit_host_seconds;
+  double previous_gpu_end_seconds = 0.0;
+  bool has_previous_gpu_window = false;
+  int buffer_index = 0;
+  for (const GraphLaunchEntry& entry : recording_state_->launch_entries) {
+    const GpuActivitySpan activity_span = take_gpu_activity_span(entry.correlation_id);
     if (activity_span.is_measured) {
-      submission_record.command_buffer_windows.push_back(to_gpu_window(activity_span));
+      const GpuWindow window = to_gpu_window(activity_span);
+      submission_record.command_buffer_windows.push_back(window);
+      CommandBufferRecord buffer_record;
+      buffer_record.command_buffer_index = buffer_index++;
+      buffer_record.commit_host_microseconds =
+          std::max(0.0, (entry.commit_host_seconds - origin_seconds) * 1e6);
+      buffer_record.gpu_start_microseconds =
+          std::max(0.0, (window.started_seconds - origin_seconds) * 1e6);
+      buffer_record.gpu_end_microseconds =
+          std::max(buffer_record.gpu_start_microseconds,
+                   (window.finished_seconds - origin_seconds) * 1e6);
+      buffer_record.submit_to_start_microseconds =
+          std::max(0.0, (window.started_seconds - entry.commit_host_seconds) * 1e6);
+      if (has_previous_gpu_window) {
+        buffer_record.gpu_gap_before_microseconds =
+            std::max(0.0, (window.started_seconds - previous_gpu_end_seconds) * 1e6);
+        submission_record.total_command_buffer_gap_microseconds +=
+            buffer_record.gpu_gap_before_microseconds;
+      }
+      previous_gpu_end_seconds = std::max(previous_gpu_end_seconds, window.finished_seconds);
+      has_previous_gpu_window = true;
+      submission_record.command_buffers.push_back(std::move(buffer_record));
     }
   }
   submission_record.blocking_wait_count = recording_state_->blocking_wait_count;

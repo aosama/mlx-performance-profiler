@@ -443,6 +443,47 @@ const char* mlx_perf_version(void);
  * next mlx_perf_* call on the same thread. */
 const char* mlx_perf_last_error(void);
 
+/* Scoped host-side phase markers (#78, #73): emit lightweight host timing
+ * spans (e.g. "storage_read", "host_routing") inside graph builders or round
+ * stages. Zero-cost no-op when no profiler scope is active on this thread. */
+void mlx_perf_begin_host_span(const char* span_name);
+void mlx_perf_end_host_span(void);
+
+/* Opaque handle for multi-stage round profiling (#73). */
+typedef struct mlx_perf_round mlx_perf_round;
+
+/* Headline numbers returned by mlx_perf_round_finish_to_report (#73). */
+typedef struct mlx_perf_round_summary {
+  double round_wall_us;
+  double total_gpu_busy_us;
+  double total_gpu_idle_us;
+  double gpu_utilization_share;
+  double total_blocking_wait_us;
+  int stage_count;
+  int command_buffer_count;
+  int repeated_projection_count;
+} mlx_perf_round_summary;
+
+/* Creates a multi-stage round profiler handle; returns NULL on failure. */
+mlx_perf_round* mlx_perf_round_create(const char* round_name);
+
+/* Opens a named stage inside `round` (closing any previously open stage). */
+int mlx_perf_round_begin_stage(mlx_perf_round* round, const char* stage_name);
+
+/* Closes the currently open stage inside `round`. */
+int mlx_perf_round_end_stage(mlx_perf_round* round);
+
+/* Finishes the round, writes `<output_directory>/<report_file_base>.html` and
+ * `.json`, and fills `summary_out` when non-NULL. */
+int mlx_perf_round_finish_to_report(mlx_perf_round* round,
+                                    const char* report_title,
+                                    const char* output_directory,
+                                    const char* report_file_base,
+                                    mlx_perf_round_summary* summary_out);
+
+/* Frees a round handle created by mlx_perf_round_create (NULL is a no-op). */
+void mlx_perf_round_destroy(mlx_perf_round* round);
+
 #ifdef __cplusplus
 }
 #endif

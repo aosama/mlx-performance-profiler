@@ -35,7 +35,7 @@ struct SyntheticNodeSpec {
   double arithmetic_ops = 0.0;
   std::uint64_t threadgroups = 64;
   bool launch_kernel = true;
-  std::string kernel_name;
+  std::string kernel_name = "";
   bool is_row_contiguous = true;
   bool has_non_contiguous_input = false;
   std::uintptr_t array_id = 0;

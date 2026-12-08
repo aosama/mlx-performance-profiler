@@ -1213,6 +1213,48 @@
           }
         }
       }
+    },
+    "regression_attribution": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Structured occupancy/register-pressure diff when candidate reduced bytes_read or threadgroups yet regressed on gpu_span_us (#80); null otherwise.",
+      "properties": {
+        "suspected_cause": {
+          "type": "string"
+        },
+        "reduced_bytes_read": {
+          "type": "boolean"
+        },
+        "reduced_threadgroups": {
+          "type": "boolean"
+        },
+        "baseline_peak_threadgroup_memory_bytes": {
+          "type": "number"
+        },
+        "candidate_peak_threadgroup_memory_bytes": {
+          "type": "number"
+        },
+        "baseline_lowest_max_threads_per_threadgroup": {
+          "type": "number"
+        },
+        "candidate_lowest_max_threads_per_threadgroup": {
+          "type": "number"
+        },
+        "baseline_lowest_gpu_core_coverage": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "candidate_lowest_gpu_core_coverage": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
     }
   }
 }

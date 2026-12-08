@@ -16,6 +16,8 @@
 // memory limits Apple does not document, so this module does not guess them:
 // a launch that covers every core can still be limited in other ways.
 
+#include "gpu_device_facts.h"
+
 #include <cstdint>
 #include <string>
 
@@ -68,5 +70,18 @@ double gpu_core_coverage(std::uint64_t threadgroup_count, int gpu_core_count);
 bool can_fill_gpu(std::uint64_t threadgroup_count, int gpu_core_count);
 
 const char* dispatch_grid_unit_name(DispatchGridUnit grid_unit);
+
+// Upper-bound occupancy indicators derived from pipeline SRAM and thread limits (#80).
+struct OccupancyBounds {
+  // Upper bound on resident threadgroups per core from SRAM alone; 0 when unlimited/unknown.
+  int max_threadgroups_per_core_by_sram = 0;
+  bool is_sram_occupancy_limited = false;
+  bool is_register_pressure_suspected = false;
+  // "threadgroup_memory", "register_pressure", "grid_size", or "none".
+  std::string limiting_factor = "none";
+};
+
+OccupancyBounds estimate_occupancy_bounds(const KernelDispatch& kernel_dispatch,
+                                          const GpuDeviceFacts& gpu_device_facts);
 
 } // namespace mlx_perf

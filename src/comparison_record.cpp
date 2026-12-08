@@ -1,8 +1,10 @@
 #include "comparison_record.h"
 
+#include "dispatch_occupancy.h"
 #include "measurement_document.h"
 #include "run_memory_record.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -101,6 +103,93 @@ JsonValue build_output_agreement_record(const PairedMeasurement& paired_measurem
        json_number(paired_measurement.output_agreement.max_absolute_difference)}});
 }
 
+struct VariantOccupancySummary {
+  std::uint64_t total_bytes_read = 0;
+  std::uint64_t total_threadgroups = 0;
+  std::uint64_t peak_threadgroup_memory_bytes = 0;
+  std::uint64_t lowest_max_threads_per_threadgroup = 0;
+  double lowest_gpu_core_coverage = -1.0;
+};
+
+VariantOccupancySummary summarize_variant_occupancy(const VariantMeasurement& variant) {
+  VariantOccupancySummary summary;
+  for (const std::size_t node_index : variant.timeline_graph.topological) {
+    summary.total_bytes_read += variant.timeline_graph.nodes[node_index].work.bytes_read;
+  }
+  const int gpu_core_count = variant.serial_telemetry.gpu_device_facts.gpu_core_count;
+  for (const NodeTelemetry& attributed_node : variant.serial_telemetry.attributed_nodes) {
+    for (const KernelDispatch& dispatch : attributed_node.kernel_dispatches) {
+      const std::uint64_t threadgroups = count_threadgroups(dispatch);
+      summary.total_threadgroups += threadgroups;
+      summary.peak_threadgroup_memory_bytes =
+          std::max(summary.peak_threadgroup_memory_bytes, dispatch.threadgroup_memory_bytes);
+      if (dispatch.max_threads_per_threadgroup > 0 &&
+          (summary.lowest_max_threads_per_threadgroup == 0 ||
+           dispatch.max_threads_per_threadgroup < summary.lowest_max_threads_per_threadgroup)) {
+        summary.lowest_max_threads_per_threadgroup = dispatch.max_threads_per_threadgroup;
+      }
+      if (gpu_core_count > 0) {
+        const double coverage = gpu_core_coverage(threadgroups, gpu_core_count);
+        if (coverage >= 0.0 &&
+            (summary.lowest_gpu_core_coverage < 0.0 ||
+             coverage < summary.lowest_gpu_core_coverage)) {
+          summary.lowest_gpu_core_coverage = coverage;
+        }
+      }
+    }
+  }
+  return summary;
+}
+
+// Emits a structured attribution record when candidate reduced bytes_read or
+// threadgroup_count vs. baseline yet regressed on GPU span (#80).
+JsonValue build_regression_attribution_record(const PairedMeasurement& paired_measurement,
+                                              const PairComparisons& pair_comparisons) {
+  if (pair_comparisons.gpu_span.verdict != ComparisonVerdict::candidate_slower) {
+    return JsonValue();
+  }
+  const VariantOccupancySummary baseline = summarize_variant_occupancy(paired_measurement.baseline);
+  const VariantOccupancySummary candidate = summarize_variant_occupancy(paired_measurement.candidate);
+  const bool reduced_bytes_read = candidate.total_bytes_read < baseline.total_bytes_read;
+  const bool reduced_threadgroups = candidate.total_threadgroups < baseline.total_threadgroups;
+  if (!reduced_bytes_read && !reduced_threadgroups) {
+    return JsonValue();
+  }
+  std::string suspected_cause = "occupancy_or_latency_hiding_regression";
+  if (candidate.peak_threadgroup_memory_bytes > baseline.peak_threadgroup_memory_bytes) {
+    suspected_cause = "increased_threadgroup_memory";
+  } else if (candidate.lowest_max_threads_per_threadgroup > 0 &&
+             (baseline.lowest_max_threads_per_threadgroup == 0 ||
+              candidate.lowest_max_threads_per_threadgroup <
+                  baseline.lowest_max_threads_per_threadgroup)) {
+    suspected_cause = "increased_register_pressure";
+  } else if (candidate.lowest_gpu_core_coverage >= 0.0 &&
+             baseline.lowest_gpu_core_coverage >= 0.0 &&
+             candidate.lowest_gpu_core_coverage < baseline.lowest_gpu_core_coverage) {
+    suspected_cause = "reduced_gpu_core_coverage";
+  }
+  return JsonValue(Object{
+      {"suspected_cause", json_text(suspected_cause)},
+      {"reduced_bytes_read", JsonValue(reduced_bytes_read)},
+      {"reduced_threadgroups", JsonValue(reduced_threadgroups)},
+      {"baseline_peak_threadgroup_memory_bytes",
+       json_number(static_cast<double>(baseline.peak_threadgroup_memory_bytes))},
+      {"candidate_peak_threadgroup_memory_bytes",
+       json_number(static_cast<double>(candidate.peak_threadgroup_memory_bytes))},
+      {"baseline_lowest_max_threads_per_threadgroup",
+       json_number(static_cast<double>(baseline.lowest_max_threads_per_threadgroup))},
+      {"candidate_lowest_max_threads_per_threadgroup",
+       json_number(static_cast<double>(candidate.lowest_max_threads_per_threadgroup))},
+      {"baseline_lowest_gpu_core_coverage",
+       baseline.lowest_gpu_core_coverage >= 0.0
+           ? json_number(baseline.lowest_gpu_core_coverage)
+           : JsonValue()},
+      {"candidate_lowest_gpu_core_coverage",
+       candidate.lowest_gpu_core_coverage >= 0.0
+           ? json_number(candidate.lowest_gpu_core_coverage)
+           : JsonValue()}});
+}
+
 std::string comparison_kind_name(ComparisonKind comparison_kind) {
   return comparison_kind == ComparisonKind::different_work ? "different_work" : "same_work";
 }
@@ -132,7 +221,9 @@ JsonValue build_comparison_record(const PairedMeasurement& paired_measurement,
                          baseline_rounds.host_submission_microseconds,
                          candidate_rounds.host_submission_microseconds)}})},
       {"memory", build_memory_comparison_record(pair_comparisons, baseline_rounds, candidate_rounds)},
-      {"output_agreement", build_output_agreement_record(paired_measurement)}});
+      {"output_agreement", build_output_agreement_record(paired_measurement)},
+      {"regression_attribution",
+       build_regression_attribution_record(paired_measurement, pair_comparisons)}});
 }
 
 } // namespace mlx_perf

@@ -272,6 +272,19 @@ JsonValue build_stream_records(const GpuTimeline& gpu_timeline) {
   return JsonValue(std::move(stream_records));
 }
 
+JsonValue build_host_spans_record(const std::vector<HostSpan>& host_spans) {
+  Array span_records;
+  for (const HostSpan& span : host_spans) {
+    span_records.push_back(JsonValue(Object{
+        {"name", json_text(span.name)},
+        {"start_us", json_number(span.start_microseconds)},
+        {"end_us", json_number(span.end_microseconds)},
+        {"duration_us", json_number(span.duration_microseconds())},
+        {"depth", json_number(span.depth)}}));
+  }
+  return JsonValue(std::move(span_records));
+}
+
 JsonValue build_graph_build_records(const std::vector<GraphBuildPass>& graph_build_passes) {
   Array pass_records;
   for (const GraphBuildPass& build_pass : graph_build_passes) {
@@ -282,15 +295,39 @@ JsonValue build_graph_build_records(const std::vector<GraphBuildPass>& graph_bui
     pass_records.push_back(JsonValue(Object{
         {"pass", json_text(build_pass.pass_name)},
         {"calls_us", number_array(build_pass.call_microseconds)},
-        {"total_us", json_number(total_microseconds)}}));
+        {"total_us", json_number(total_microseconds)},
+        {"mid_build_command_buffers", json_number(build_pass.mid_build_command_buffer_count)},
+        {"mid_build_blocking_waits", json_number(build_pass.mid_build_blocking_wait_count)},
+        {"mid_build_blocking_wait_us",
+         json_number(build_pass.mid_build_blocking_wait_microseconds)},
+        {"host_spans", build_host_spans_record(build_pass.host_spans)}}));
   }
   return JsonValue(std::move(pass_records));
+}
+
+JsonValue build_unsplit_command_buffers_record(const SubmissionRecord& submission_record) {
+  Array buffer_records;
+  for (const CommandBufferRecord& buffer_record : submission_record.command_buffers) {
+    buffer_records.push_back(JsonValue(Object{
+        {"command_buffer_index", json_number(buffer_record.command_buffer_index)},
+        {"commit_host_us", json_number(buffer_record.commit_host_microseconds)},
+        {"gpu_start_us", json_number(buffer_record.gpu_start_microseconds)},
+        {"gpu_end_us", json_number(buffer_record.gpu_end_microseconds)},
+        {"submit_to_start_us", json_number(buffer_record.submit_to_start_microseconds)},
+        {"gpu_gap_before_us", json_number(buffer_record.gpu_gap_before_microseconds)},
+        {"bound_input_bytes", json_number(static_cast<double>(buffer_record.bound_input_bytes))},
+        {"forced_commit_reason", buffer_record.forced_commit_reason.empty()
+                                     ? JsonValue()
+                                     : json_text(buffer_record.forced_commit_reason)}}));
+  }
+  return JsonValue(std::move(buffer_records));
 }
 
 JsonValue build_gpu_record(const GpuDeviceFacts& gpu_device_facts) {
   return JsonValue(Object{
       {"name", gpu_device_facts.gpu_name.empty() ? JsonValue() : json_text(gpu_device_facts.gpu_name)},
-      {"core_count", count_or_null(static_cast<std::uint64_t>(std::max(0, gpu_device_facts.gpu_core_count)))}});
+      {"core_count", count_or_null(static_cast<std::uint64_t>(std::max(0, gpu_device_facts.gpu_core_count)))},
+      {"max_threadgroup_memory_bytes", count_or_null(gpu_device_facts.max_threadgroup_memory_bytes)}});
 }
 
 JsonValue build_job_record(const VariantMeasurement& variant_measurement,
@@ -316,7 +353,12 @@ JsonValue build_job_record(const VariantMeasurement& variant_measurement,
        json_number(static_cast<double>(variant_measurement.serial_telemetry.run_peak_memory_bytes))},
       {"command_buffers", JsonValue(Object{
           {"timeline_pass_observed", json_number(gpu_timeline.observed_command_buffer_count)},
-          {"is_lower_bound", JsonValue(gpu_timeline.is_command_buffer_count_lower_bound)}})},
+          {"is_lower_bound", JsonValue(gpu_timeline.is_command_buffer_count_lower_bound)},
+          {"total_gap_us",
+           json_number(variant_measurement.unsplit_submission_record
+                           .total_command_buffer_gap_microseconds)},
+          {"unsplit_buffers",
+           build_unsplit_command_buffers_record(variant_measurement.unsplit_submission_record)}})},
       {"graph_build", build_graph_build_records(variant_measurement.graph_build_passes)},
       {"gpu", build_gpu_record(variant_measurement.serial_telemetry.gpu_device_facts)},
       {"machine_ceilings", build_machine_ceilings_record(variant_measurement.machine_ceilings)},
@@ -336,7 +378,8 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
       gpu_timeline, variant_measurement.serial_telemetry, variant_measurement.machine_ceilings);
   const PlanAdvisorContext advisor_context = build_plan_advisor_context(
       variant_measurement.timeline_graph, gpu_timeline, variant_measurement.serial_telemetry,
-      variant_measurement.job_totals, variant_measurement.machine_ceilings, operation_totals);
+      variant_measurement.job_totals, variant_measurement.machine_ceilings, operation_totals,
+      variant_measurement.graph_build_passes, variant_measurement.unsplit_submission_record);
   const std::vector<AdvisorFinding> advisor_findings = run_plan_advisor(advisor_context);
   const std::vector<JsonValue> no_unit_timing;
   return JsonValue(Object{

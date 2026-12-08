@@ -31,7 +31,9 @@
 #include "gpu_busy_time.h"
 #include "recording_slots.h"
 
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace mlx_perf {
@@ -39,12 +41,30 @@ namespace mlx_perf {
 // Installs the hooks once per process; later calls return the first result.
 bool install_submission_recorder();
 
+// One GPU submission (Metal command buffer or CUDA graph launch) recorded
+// during an unsplit evaluation pass (#71).
+struct CommandBufferRecord {
+  int command_buffer_index = 0;
+  // Microseconds relative to the scope's first commit.
+  double commit_host_microseconds = 0.0;
+  double gpu_start_microseconds = 0.0;
+  double gpu_end_microseconds = 0.0;
+  double submit_to_start_microseconds = 0.0;
+  double gpu_gap_before_microseconds = 0.0;
+  std::uint64_t bound_input_bytes = 0;
+  // Empty or "bound_input_bytes_exceeded" when MLX's 50 MB commit threshold splits the graph.
+  std::string forced_commit_reason;
+};
+
 struct SubmissionRecord {
   // Metal command buffers or CUDA graph launches; "command buffer" in the
   // names below means either.
   int committed_command_buffer_count = 0;
   // The GPU windows of the committed submissions that completed.
   std::vector<GpuWindow> command_buffer_windows;
+  // Per-command-buffer commit/GPU timings and inter-buffer gaps (#71).
+  std::vector<CommandBufferRecord> command_buffers;
+  double total_command_buffer_gap_microseconds = 0.0;
   // Times the host waited for the GPU (an eval's event wait or a
   // synchronize; on CUDA also a check that found the work already done),
   // and the host time spent waiting.

@@ -4,6 +4,7 @@
 // kernel launch's shape into an occupancy figure: how many cores it has, and
 // its name for the report.
 
+#include <cstdint>
 #include <string>
 
 namespace mlx_perf {
@@ -11,6 +12,8 @@ namespace mlx_perf {
 struct GpuDeviceFacts {
   std::string gpu_name;   // e.g. "Apple M5 Pro"; empty when unknown
   int gpu_core_count = 0; // 0 when the platform does not report it
+  // Per-threadgroup / per-SM SRAM limit in bytes (e.g., 32768 on Apple Silicon); 0 when unknown.
+  std::uint64_t max_threadgroup_memory_bytes = 0;
 };
 
 // Read once per process and cached: the GPU cannot change while it runs.

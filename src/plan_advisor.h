@@ -5,10 +5,12 @@
 // by estimated GPU time and memory traffic savings (#75). Pure: no GPU, no files.
 
 #include "gpu_timeline.h"
+#include "graph_build_timer.h"
 #include "graph_model.h"
 #include "job_totals.h"
 #include "machine_ceilings.h"
 #include "operation_totals.h"
+#include "submission_recorder.h"
 #include "telemetry.h"
 #include "work_limits.h"
 
@@ -52,6 +54,8 @@ struct PlanAdvisorContext {
   const JobTotals& job_totals;
   const MachineCeilings& machine_ceilings;
   const std::vector<OperationTotal>& operation_totals;
+  const std::vector<GraphBuildPass>& graph_build_passes;
+  const SubmissionRecord& unsplit_submission_record;
 
   std::vector<std::vector<int>> node_position_to_consumers;
   std::vector<double> node_position_to_cost_microseconds;
@@ -64,6 +68,9 @@ struct PlanAdvisorContext {
   double total_reference_microseconds = 0.0;
 };
 
+const std::vector<GraphBuildPass>& empty_graph_build_passes();
+const SubmissionRecord& empty_submission_record();
+
 // Precomputes DAG consumer lists, per-node costs, launch occupancy and work
 // judgements for every node in `gpu_timeline`.
 PlanAdvisorContext build_plan_advisor_context(
@@ -72,7 +79,9 @@ PlanAdvisorContext build_plan_advisor_context(
     const RunTelemetry& serial_telemetry,
     const JobTotals& job_totals,
     const MachineCeilings& machine_ceilings,
-    const std::vector<OperationTotal>& operation_totals);
+    const std::vector<OperationTotal>& operation_totals,
+    const std::vector<GraphBuildPass>& graph_build_passes = empty_graph_build_passes(),
+    const SubmissionRecord& unsplit_submission_record = empty_submission_record());
 
 // Assigns a consistent severity tier from estimated time and memory savings.
 AdvisorSeverity classify_savings_severity(double estimated_savings_microseconds,
@@ -90,6 +99,8 @@ std::vector<AdvisorFinding> analyze_measurement_plan(
     const GpuTimeline& gpu_timeline,
     const RunTelemetry& serial_telemetry,
     const JobTotals& job_totals,
-    const MachineCeilings& machine_ceilings);
+    const MachineCeilings& machine_ceilings,
+    const std::vector<GraphBuildPass>& graph_build_passes = empty_graph_build_passes(),
+    const SubmissionRecord& unsplit_submission_record = empty_submission_record());
 
 } // namespace mlx_perf

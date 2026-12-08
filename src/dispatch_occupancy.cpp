@@ -48,4 +48,38 @@ const char* dispatch_grid_unit_name(DispatchGridUnit grid_unit) {
   return grid_unit == DispatchGridUnit::threads ? "threads" : "threadgroups";
 }
 
+OccupancyBounds estimate_occupancy_bounds(const KernelDispatch& kernel_dispatch,
+                                          const GpuDeviceFacts& gpu_device_facts) {
+  constexpr std::uint64_t DEFAULT_THREADGROUP_SRAM_CAP_BYTES = 32768;
+  constexpr std::uint64_t HIGH_SRAM_CLIFF_BYTES = 12288;
+  constexpr std::uint64_t LOW_MAX_THREADS_REGISTER_CLIFF = 256;
+
+  OccupancyBounds bounds;
+  const std::uint64_t device_sram_bytes = gpu_device_facts.max_threadgroup_memory_bytes > 0
+      ? gpu_device_facts.max_threadgroup_memory_bytes
+      : DEFAULT_THREADGROUP_SRAM_CAP_BYTES;
+  if (kernel_dispatch.threadgroup_memory_bytes > 0) {
+    bounds.max_threadgroups_per_core_by_sram = static_cast<int>(
+        device_sram_bytes / kernel_dispatch.threadgroup_memory_bytes);
+    bounds.is_sram_occupancy_limited =
+        kernel_dispatch.threadgroup_memory_bytes >= HIGH_SRAM_CLIFF_BYTES ||
+        bounds.max_threadgroups_per_core_by_sram <= 2;
+  }
+  bounds.is_register_pressure_suspected =
+      kernel_dispatch.max_threads_per_threadgroup > 0 &&
+      kernel_dispatch.max_threads_per_threadgroup <= LOW_MAX_THREADS_REGISTER_CLIFF;
+
+  const std::uint64_t threadgroups = count_threadgroups(kernel_dispatch);
+  const bool underfills_cores = gpu_device_facts.gpu_core_count > 0 &&
+                                !can_fill_gpu(threadgroups, gpu_device_facts.gpu_core_count);
+  if (bounds.is_sram_occupancy_limited) {
+    bounds.limiting_factor = "threadgroup_memory";
+  } else if (bounds.is_register_pressure_suspected) {
+    bounds.limiting_factor = "register_pressure";
+  } else if (underfills_cores) {
+    bounds.limiting_factor = "grid_size";
+  }
+  return bounds;
+}
+
 } // namespace mlx_perf

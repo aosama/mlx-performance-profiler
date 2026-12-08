@@ -149,7 +149,8 @@ std::string render_advisor_findings_section(const GpuTimeline& gpu_timeline,
 std::string render_advisor_section(const ReportInputs& report_inputs) {
   const std::vector<AdvisorFinding> findings = analyze_measurement_plan(
       report_inputs.timeline_graph, report_inputs.gpu_timeline, report_inputs.serial_telemetry,
-      report_inputs.job_totals, report_inputs.machine_ceilings);
+      report_inputs.job_totals, report_inputs.machine_ceilings, report_inputs.graph_build_passes,
+      report_inputs.unsplit_submission_record);
   return render_advisor_findings_section(report_inputs.gpu_timeline, findings);
 }
 
