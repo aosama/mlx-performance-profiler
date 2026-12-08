@@ -113,6 +113,12 @@ add_library(mlx_perf STATIC
     src/work_limits.cpp
     src/timed_unit_work.cpp
     src/operation_totals.cpp
+    src/plan_advisor.cpp
+    src/plan_advisor_record.cpp
+    src/advisor_rules/projection_pushdown_rule.cpp
+    src/advisor_rules/sibling_projection_fusion_rule.cpp
+    src/advisor_rules/whole_stage_fusion_rule.cpp
+    src/advisor_rules/redundant_materialization_rule.cpp
     src/work_record.cpp
     src/graph_build_timer.cpp
     src/telemetry.cpp
@@ -149,6 +155,7 @@ add_library(mlx_perf STATIC
     src/report_assets.cpp
     src/report_components.cpp
     src/report_summary_section.cpp
+    src/report_advisor_section.cpp
     src/report_operation_totals_section.cpp
     src/report_task_table_section.cpp
     src/report_work_limits_section.cpp

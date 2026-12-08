@@ -320,4 +320,19 @@
     for (var chainLink = bestEnd; chainLink; chainLink = chainLink.previous) { chainIds.unshift(chainLink.id); }
     return { nodeIds: chainIds, totalMicroseconds: bestEnd ? bestEnd.total : 0 };
   };
+
+  // Parses a comma-separated list of non-negative node positions from an
+  // advisor button's data-advisor-nodes attribute into unique sorted integers.
+  graphView.parseNodePositionList = function (rawText) {
+    if (typeof rawText !== "string" || !rawText.trim()) { return []; }
+    var seenPositions = new Set();
+    var positions = [];
+    rawText.split(",").forEach(function (token) {
+      var trimmed = token.trim();
+      if (!/^\d+$/.test(trimmed)) { return; }
+      var parsed = Number(trimmed);
+      if (!seenPositions.has(parsed)) { seenPositions.add(parsed); positions.push(parsed); }
+    });
+    return positions;
+  };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -4,6 +4,7 @@
 #include "dot_writer.h"
 #include "graph_view_section.h"
 #include "report_assets.h"
+#include "report_advisor_section.h"
 #include "report_gantt_section.h"
 #include "report_operation_totals_section.h"
 #include "report_stage_table_section.h"
@@ -24,6 +25,7 @@ std::string render_page_header(const std::string& report_title) {
   header_html << "<header><h1>" << escape_html_text(report_title)
               << "</h1><p>mlx-performance-profiler — what MLX actually did, and what it"
               << " was waiting for</p></header><nav><a href=\"#job\">Job</a>"
+              << "<a href=\"#plan-advisor\">Advisor</a>"
               << "<a href=\"#operation-totals\">Totals</a>"
               << "<a href=\"#timeline\">Timeline</a><a href=\"#tasks\">Tasks</a>"
               << "<a href=\"#data-and-arithmetic\">Data and arithmetic</a>"
@@ -88,6 +90,7 @@ std::string build_report_document(
               << "</style></head><body>"
               << render_page_header(report_inputs.report_title)
               << render_summary_section(report_inputs)
+              << render_advisor_section(report_inputs)
               << render_operation_totals_section(report_inputs)
               << render_gantt_section(report_inputs)
               << render_wired_memory_section(

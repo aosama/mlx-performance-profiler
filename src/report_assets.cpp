@@ -125,6 +125,31 @@ table.wired-summary { max-width: 720px; }
 a { color: var(--slice-queued); }
 details summary { cursor: pointer; color: var(--muted); }
 pre { background: var(--panel); border: 1px solid var(--rule); padding: 10px; overflow: auto; font-size: 11px; }
+.advisor-findings { display: grid; gap: 10px; max-width: 980px; }
+.advisor-card { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--muted);
+  border-radius: 6px; padding: 10px 14px; }
+.advisor-card.severity-high { border-left-color: var(--slice-stalled); }
+.advisor-card.severity-warning { border-left-color: var(--slice-scheduling); }
+.advisor-card.severity-low { border-left-color: var(--slice-queued); }
+.advisor-card-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.advisor-badge { border-radius: 3px; padding: 1px 6px; font-size: 11px; font-weight: 600; color: #fff; }
+.advisor-badge.severity-high { background: var(--slice-stalled); }
+.advisor-badge.severity-warning { background: var(--slice-scheduling); }
+.advisor-badge.severity-low { background: var(--slice-queued); }
+.advisor-category { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.advisor-rule { font-size: 11px; background: var(--lane); border-radius: 3px; padding: 1px 5px; }
+.advisor-savings { margin-left: auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.advisor-card h3 { margin: 2px 0 6px; font-size: 13px; }
+.advisor-summary, .advisor-recommendation { margin: 4px 0; font-size: 12px; }
+.advisor-actions { margin-top: 8px; }
+.advisor-node-link { background: var(--page); color: var(--ink); border: 1px solid var(--rule);
+  border-radius: 4px; padding: 4px 9px; font-size: 12px; cursor: pointer; }
+.advisor-node-link:hover { border-color: var(--slice-queued); color: var(--slice-queued); }
+.advisor-evidence { margin-top: 8px; font-size: 11px; }
+.advisor-evidence dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; }
+.advisor-evidence dt { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.advisor-evidence dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.advisor-empty { color: var(--slice-compute); font-weight: 500; }
 )CSS";
 }
 
