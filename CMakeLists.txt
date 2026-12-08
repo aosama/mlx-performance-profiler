@@ -125,7 +125,12 @@ add_library(mlx_perf STATIC
     src/advisor_rules/overlapping_slice_hoist_rule.cpp
     src/advisor_rules/memory_access_path_rule.cpp
     src/advisor_rules/strided_copy_and_tiny_chain_rule.cpp
+    src/advisor_rules/occupancy_cliff_rule.cpp
+    src/advisor_rules/host_stall_rule.cpp
+    src/advisor_rules/async_pipelining_rule.cpp
+    src/advisor_rules/command_buffer_fragmentation_rule.cpp
     src/work_record.cpp
+    src/host_span_recorder.cpp
     src/graph_build_timer.cpp
     src/telemetry.cpp
     src/latency_breakdown.cpp
@@ -133,6 +138,9 @@ add_library(mlx_perf STATIC
     src/dispatch_occupancy.cpp
     src/gpu_busy_time.cpp
     src/procedure_measurement.cpp
+    src/round_profiler.cpp
+    src/round_profile_record.cpp
+    src/report_round_page.cpp
     src/run_memory_meter.cpp
     src/run_memory_record.cpp
     src/wired_memory_sample.cpp
@@ -190,6 +198,7 @@ add_library(mlx_perf STATIC
     src/c_api_graph_bridge.cpp
     src/mlx_perf_c_api.cpp
     src/mlx_perf_c_api_procedures.cpp
+    src/mlx_perf_c_api_rounds.cpp
     src/mlx_perf_c_api_sweeps.cpp
     src/mlx_perf_c_api_wired_memory.cpp)
 add_library(mlx_perf::mlx_perf ALIAS mlx_perf)

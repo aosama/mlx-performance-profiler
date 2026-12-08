@@ -32,6 +32,13 @@ GpuDeviceFacts query_gpu_device_facts() {
       multiprocessor_count > 0) {
     gpu_device_facts.gpu_core_count = multiprocessor_count;
   }
+  int shared_memory_bytes = 0;
+  if (cuDeviceGetAttribute(&shared_memory_bytes,
+                           CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_MULTIPROCESSOR,
+                           cuda_device) == CUDA_SUCCESS &&
+      shared_memory_bytes > 0) {
+    gpu_device_facts.max_threadgroup_memory_bytes = static_cast<std::uint64_t>(shared_memory_bytes);
+  }
   return gpu_device_facts;
 }
 

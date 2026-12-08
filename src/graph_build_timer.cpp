@@ -1,6 +1,7 @@
 #include "graph_build_timer.h"
 
 #include <chrono>
+#include <memory>
 
 namespace mlx_perf {
 namespace {
@@ -13,45 +14,87 @@ double microseconds_between(Clock::time_point started_at, Clock::time_point fini
   return std::chrono::duration<double, std::micro>(finished_at - started_at).count();
 }
 
+struct TimedBuildCapture {
+  double call_microseconds = 0.0;
+  SubmissionRecord mid_build_submissions;
+  std::vector<HostSpan> host_spans;
+};
+
+template <typename BuildAction>
+auto execute_with_build_capture(BuildAction&& build_action, TimedBuildCapture& capture) {
+  const bool observe_submissions = install_submission_recorder();
+  HostSpanRecordingScope host_span_scope;
+  std::unique_ptr<SubmissionRecordingScope> submission_scope =
+      observe_submissions ? std::make_unique<SubmissionRecordingScope>() : nullptr;
+  const Clock::time_point started_at = Clock::now();
+  auto built_output = build_action();
+  capture.call_microseconds = microseconds_between(started_at, Clock::now());
+  capture.mid_build_submissions =
+      submission_scope ? submission_scope->finish_and_take_record() : SubmissionRecord{};
+  capture.host_spans = host_span_scope.take_spans();
+  return built_output;
+}
+
 } // namespace
 
 TimedGraphFactory::TimedGraphFactory(const GraphFactory& timed_factory)
     : timed_factory_(timed_factory) {}
 
 void TimedGraphFactory::begin_pass(const std::string& pass_name) {
-  build_passes_.push_back({pass_name, {}});
+  GraphBuildPass pass;
+  pass.pass_name = pass_name;
+  build_passes_.push_back(std::move(pass));
 }
 
 // A call that throws is not recorded: it built no graph, and the exception
 // carries the job's failure to the caller unchanged.
 std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph() const {
-  const Clock::time_point started_at = Clock::now();
-  std::vector<mlx::core::array> output_arrays = timed_factory_.build_fresh_graph();
-  record_call(microseconds_between(started_at, Clock::now()));
+  TimedBuildCapture capture;
+  std::vector<mlx::core::array> output_arrays = execute_with_build_capture(
+      [this]() { return timed_factory_.build_fresh_graph(); }, capture);
+  record_call(capture.call_microseconds, capture.mid_build_submissions,
+              std::move(capture.host_spans));
   return output_arrays;
 }
 
 std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph_for_round(
     int round_index) const {
-  const Clock::time_point started_at = Clock::now();
-  std::vector<mlx::core::array> output_arrays =
-      timed_factory_.build_fresh_graph_for_round(round_index);
-  record_call(microseconds_between(started_at, Clock::now()));
+  TimedBuildCapture capture;
+  std::vector<mlx::core::array> output_arrays = execute_with_build_capture(
+      [this, round_index]() { return timed_factory_.build_fresh_graph_for_round(round_index); },
+      capture);
+  record_call(capture.call_microseconds, capture.mid_build_submissions,
+              std::move(capture.host_spans));
   return output_arrays;
 }
 
 StagedGraph TimedGraphFactory::build_fresh_staged_graph() const {
-  const Clock::time_point started_at = Clock::now();
-  StagedGraph staged_graph = timed_factory_.build_fresh_staged_graph();
-  record_call(microseconds_between(started_at, Clock::now()));
+  TimedBuildCapture capture;
+  StagedGraph staged_graph = execute_with_build_capture(
+      [this]() { return timed_factory_.build_fresh_staged_graph(); }, capture);
+  record_call(capture.call_microseconds, capture.mid_build_submissions,
+              std::move(capture.host_spans));
   return staged_graph;
 }
 
-void TimedGraphFactory::record_call(double call_microseconds) const {
+void TimedGraphFactory::record_call(double call_microseconds,
+                                    const SubmissionRecord& mid_build_submissions,
+                                    std::vector<HostSpan> call_host_spans) const {
   if (build_passes_.empty()) {
-    build_passes_.push_back({UNLABELLED_PASS_NAME, {}});
+    GraphBuildPass pass;
+    pass.pass_name = UNLABELLED_PASS_NAME;
+    build_passes_.push_back(std::move(pass));
   }
-  build_passes_.back().call_microseconds.push_back(call_microseconds);
+  GraphBuildPass& current_pass = build_passes_.back();
+  current_pass.call_microseconds.push_back(call_microseconds);
+  current_pass.mid_build_command_buffer_count +=
+      mid_build_submissions.committed_command_buffer_count;
+  current_pass.mid_build_blocking_wait_count += mid_build_submissions.blocking_wait_count;
+  current_pass.mid_build_blocking_wait_microseconds +=
+      mid_build_submissions.blocking_wait_microseconds;
+  for (HostSpan& span : call_host_spans) {
+    current_pass.host_spans.push_back(std::move(span));
+  }
 }
 
 } // namespace mlx_perf

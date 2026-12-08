@@ -138,7 +138,9 @@
           "type": "object",
           "required": [
             "is_lower_bound",
-            "timeline_pass_observed"
+            "timeline_pass_observed",
+            "total_gap_us",
+            "unsplit_buffers"
           ],
           "properties": {
             "timeline_pass_observed": {
@@ -148,6 +150,56 @@
             "is_lower_bound": {
               "type": "boolean",
               "description": "true when MLX may have committed buffers the probe never held (per_stage runs)."
+            },
+            "total_gap_us": {
+              "type": "number",
+              "description": "Summed GPU idle gaps between consecutive command buffers in the unsplit single-eval observation pass (#71)."
+            },
+            "unsplit_buffers": {
+              "type": "array",
+              "description": "Per-command-buffer commit/GPU timings and forced-commit reasons observed in an unsplit eval (#71).",
+              "items": {
+                "type": "object",
+                "required": [
+                  "bound_input_bytes",
+                  "command_buffer_index",
+                  "commit_host_us",
+                  "forced_commit_reason",
+                  "gpu_end_us",
+                  "gpu_gap_before_us",
+                  "gpu_start_us",
+                  "submit_to_start_us"
+                ],
+                "properties": {
+                  "command_buffer_index": {
+                    "type": "integer"
+                  },
+                  "commit_host_us": {
+                    "type": "number"
+                  },
+                  "gpu_start_us": {
+                    "type": "number"
+                  },
+                  "gpu_end_us": {
+                    "type": "number"
+                  },
+                  "submit_to_start_us": {
+                    "type": "number"
+                  },
+                  "gpu_gap_before_us": {
+                    "type": "number"
+                  },
+                  "bound_input_bytes": {
+                    "type": "integer"
+                  },
+                  "forced_commit_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
             }
           }
         },
@@ -158,6 +210,10 @@
             "type": "object",
             "required": [
               "calls_us",
+              "host_spans",
+              "mid_build_blocking_wait_us",
+              "mid_build_blocking_waits",
+              "mid_build_command_buffers",
               "pass",
               "total_us"
             ],
@@ -181,6 +237,45 @@
               },
               "total_us": {
                 "type": "number"
+              },
+              "mid_build_command_buffers": {
+                "type": "integer"
+              },
+              "mid_build_blocking_waits": {
+                "type": "integer"
+              },
+              "mid_build_blocking_wait_us": {
+                "type": "number"
+              },
+              "host_spans": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "depth",
+                    "duration_us",
+                    "end_us",
+                    "name",
+                    "start_us"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "start_us": {
+                      "type": "number"
+                    },
+                    "end_us": {
+                      "type": "number"
+                    },
+                    "duration_us": {
+                      "type": "number"
+                    },
+                    "depth": {
+                      "type": "integer"
+                    }
+                  }
+                }
               }
             }
           }
@@ -190,6 +285,7 @@
           "description": "The GPU the job ran on.",
           "required": [
             "core_count",
+            "max_threadgroup_memory_bytes",
             "name"
           ],
           "properties": {
@@ -206,6 +302,13 @@
                 "null"
               ],
               "description": "The GPU's compute units: on Metal its cores, from the IO registry's gpu-core-count; on CUDA its streaming multiprocessors, from the driver. Null when unknown."
+            },
+            "max_threadgroup_memory_bytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Maximum per-threadgroup (or per-SM shared) SRAM in bytes; null when unknown (#80)."
             }
           }
         },

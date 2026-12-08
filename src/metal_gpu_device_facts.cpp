@@ -38,10 +38,19 @@ std::string read_gpu_name() {
   return metal_device->name()->utf8String();
 }
 
+std::uint64_t read_max_threadgroup_memory_bytes() {
+  MTL::Device* metal_device = mlx::core::metal::device(mlx::core::Device::gpu).mtl_device();
+  if (metal_device == nullptr) {
+    return 0;
+  }
+  return static_cast<std::uint64_t>(metal_device->maxThreadgroupMemoryLength());
+}
+
 GpuDeviceFacts query_gpu_device_facts() {
   GpuDeviceFacts gpu_device_facts;
   gpu_device_facts.gpu_name = read_gpu_name();
   gpu_device_facts.gpu_core_count = read_gpu_core_count_from_io_registry();
+  gpu_device_facts.max_threadgroup_memory_bytes = read_max_threadgroup_memory_bytes();
   return gpu_device_facts;
 }
 

@@ -14,6 +14,7 @@
 #include "job_totals.h"
 #include "machine_ceilings.h"
 #include "stage_plan.h"
+#include "submission_recorder.h"
 #include "telemetry.h"
 
 #include "mlx/stream.h"
@@ -42,6 +43,8 @@ struct VariantMeasurement {
   // ("warm_up", "job_wall", "timeline", "serial"), outside every pass clock.
   // The C API puts its own "stream_discovery" build first.
   std::vector<GraphBuildPass> graph_build_passes;
+  // Unsplit single-eval command-buffer observation from the final job_wall run (#71).
+  SubmissionRecord unsplit_submission_record;
 
   VariantMeasurement() = default;
   VariantMeasurement(VariantMeasurement&&) = default;

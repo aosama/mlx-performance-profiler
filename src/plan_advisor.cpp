@@ -1,6 +1,10 @@
 #include "plan_advisor.h"
 
+#include "advisor_rules/async_pipelining_rule.h"
+#include "advisor_rules/command_buffer_fragmentation_rule.h"
+#include "advisor_rules/host_stall_rule.h"
 #include "advisor_rules/memory_access_path_rule.h"
+#include "advisor_rules/occupancy_cliff_rule.h"
 #include "advisor_rules/overlapping_slice_hoist_rule.h"
 #include "advisor_rules/projection_pushdown_rule.h"
 #include "advisor_rules/redundant_materialization_rule.h"
@@ -143,15 +147,28 @@ AdvisorSeverity classify_savings_severity(double estimated_savings_microseconds,
   return AdvisorSeverity::info;
 }
 
+const std::vector<GraphBuildPass>& empty_graph_build_passes() {
+  static const std::vector<GraphBuildPass> empty_passes;
+  return empty_passes;
+}
+
+const SubmissionRecord& empty_submission_record() {
+  static const SubmissionRecord empty_record;
+  return empty_record;
+}
+
 PlanAdvisorContext build_plan_advisor_context(
     const CapturedGraph& timeline_graph,
     const GpuTimeline& gpu_timeline,
     const RunTelemetry& serial_telemetry,
     const JobTotals& job_totals,
     const MachineCeilings& machine_ceilings,
-    const std::vector<OperationTotal>& operation_totals) {
+    const std::vector<OperationTotal>& operation_totals,
+    const std::vector<GraphBuildPass>& graph_build_passes,
+    const SubmissionRecord& unsplit_submission_record) {
   PlanAdvisorContext context{timeline_graph, gpu_timeline, serial_telemetry,
                              job_totals, machine_ceilings, operation_totals,
+                             graph_build_passes, unsplit_submission_record,
                              {}, {}, {}, {}, {}, 0.0};
   build_consumer_adjacency(gpu_timeline, context.node_position_to_consumers);
   const std::size_t node_count = gpu_timeline.nodes.size();
@@ -185,19 +202,22 @@ PlanAdvisorContext build_plan_advisor_context(
 
 std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_context) {
   std::vector<AdvisorFinding> findings;
-  if (advisor_context.gpu_timeline.nodes.empty()) {
-    return findings;
+  if (!advisor_context.gpu_timeline.nodes.empty()) {
+    evaluate_projection_pushdown_rule(advisor_context, findings);
+    evaluate_sibling_projection_fusion_rule(advisor_context, findings);
+    evaluate_whole_stage_fusion_rule(advisor_context, findings);
+    evaluate_redundant_materialization_rule(advisor_context, findings);
+    evaluate_topk_over_materialization_rule(advisor_context, findings);
+    evaluate_sparse_gather_amplification_rule(advisor_context, findings);
+    evaluate_serial_bubble_and_spill_rule(advisor_context, findings);
+    evaluate_overlapping_slice_hoist_rule(advisor_context, findings);
+    evaluate_memory_access_path_rule(advisor_context, findings);
+    evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
+    evaluate_occupancy_cliff_rule(advisor_context, findings);
   }
-  evaluate_projection_pushdown_rule(advisor_context, findings);
-  evaluate_sibling_projection_fusion_rule(advisor_context, findings);
-  evaluate_whole_stage_fusion_rule(advisor_context, findings);
-  evaluate_redundant_materialization_rule(advisor_context, findings);
-  evaluate_topk_over_materialization_rule(advisor_context, findings);
-  evaluate_sparse_gather_amplification_rule(advisor_context, findings);
-  evaluate_serial_bubble_and_spill_rule(advisor_context, findings);
-  evaluate_overlapping_slice_hoist_rule(advisor_context, findings);
-  evaluate_memory_access_path_rule(advisor_context, findings);
-  evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
+  evaluate_host_stall_rule(advisor_context, findings);
+  evaluate_async_pipelining_rule(advisor_context, findings);
+  evaluate_command_buffer_fragmentation_rule(advisor_context, findings);
   deduplicate_and_sort_findings(findings);
   return findings;
 }
@@ -207,12 +227,14 @@ std::vector<AdvisorFinding> analyze_measurement_plan(
     const GpuTimeline& gpu_timeline,
     const RunTelemetry& serial_telemetry,
     const JobTotals& job_totals,
-    const MachineCeilings& machine_ceilings) {
+    const MachineCeilings& machine_ceilings,
+    const std::vector<GraphBuildPass>& graph_build_passes,
+    const SubmissionRecord& unsplit_submission_record) {
   const std::vector<OperationTotal> operation_totals =
       compute_operation_totals(gpu_timeline, serial_telemetry, machine_ceilings);
   const PlanAdvisorContext advisor_context = build_plan_advisor_context(
       timeline_graph, gpu_timeline, serial_telemetry, job_totals, machine_ceilings,
-      operation_totals);
+      operation_totals, graph_build_passes, unsplit_submission_record);
   return run_plan_advisor(advisor_context);
 }
 

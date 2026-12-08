@@ -7,14 +7,20 @@
 
 #include "mlx/backend/metal/device.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace mlx_perf {
 
+struct CommittedBufferEntry {
+  MTL::CommandBuffer* command_buffer = nullptr;
+  double commit_host_seconds = 0.0;
+};
+
 struct SubmissionRecordingScope::RecordingState {
   // Retained until read: MLX releases a buffer once it completes, and its
   // GPU window is read after that.
-  std::vector<MTL::CommandBuffer*> committed_buffers;
+  std::vector<CommittedBufferEntry> committed_buffers;
   int blocking_wait_count = 0;
   double blocking_wait_microseconds = 0.0;
   EvaluationBoundaryListener* evaluation_boundary_listener = nullptr;
@@ -58,12 +64,14 @@ void count_blocking_wait(double wait_started_seconds) {
 }
 
 void commit_hook(id command_buffer_object, SEL selector) {
+  const double commit_host_seconds = current_gpu_host_seconds();
   original_commit(command_buffer_object, selector);
   const ActiveRecording active_recording;
   if (active_recording.recording_state() != nullptr) {
     auto* command_buffer = reinterpret_cast<MTL::CommandBuffer*>(command_buffer_object);
     command_buffer->retain();
-    active_recording.recording_state()->committed_buffers.push_back(command_buffer);
+    active_recording.recording_state()->committed_buffers.push_back(
+        {command_buffer, commit_host_seconds});
   }
 }
 
@@ -112,6 +120,30 @@ void read_window(MTL::CommandBuffer* command_buffer, std::vector<GpuWindow>& com
   }
 }
 
+CommandBufferRecord build_command_buffer_record(int command_buffer_index,
+                                                double origin_seconds,
+                                                double commit_host_seconds,
+                                                const GpuWindow& gpu_window,
+                                                bool has_previous_gpu_window,
+                                                double previous_gpu_end_seconds) {
+  CommandBufferRecord buffer_record;
+  buffer_record.command_buffer_index = command_buffer_index;
+  buffer_record.commit_host_microseconds =
+      std::max(0.0, (commit_host_seconds - origin_seconds) * 1e6);
+  buffer_record.gpu_start_microseconds =
+      std::max(0.0, (gpu_window.started_seconds - origin_seconds) * 1e6);
+  buffer_record.gpu_end_microseconds =
+      std::max(buffer_record.gpu_start_microseconds,
+               (gpu_window.finished_seconds - origin_seconds) * 1e6);
+  buffer_record.submit_to_start_microseconds =
+      std::max(0.0, (gpu_window.started_seconds - commit_host_seconds) * 1e6);
+  if (has_previous_gpu_window) {
+    buffer_record.gpu_gap_before_microseconds =
+        std::max(0.0, (gpu_window.started_seconds - previous_gpu_end_seconds) * 1e6);
+  }
+  return buffer_record;
+}
+
 } // namespace
 
 bool install_submission_recorder() {
@@ -128,8 +160,8 @@ SubmissionRecordingScope::SubmissionRecordingScope(RecordingReach recording_reac
 // retained ones are released.
 SubmissionRecordingScope::~SubmissionRecordingScope() {
   SubmissionSlots::swap_open_recording(recording_reach_, enclosing_recording_state_);
-  for (MTL::CommandBuffer* committed_buffer : recording_state_->committed_buffers) {
-    committed_buffer->release();
+  for (const CommittedBufferEntry& entry : recording_state_->committed_buffers) {
+    entry.command_buffer->release();
   }
 }
 
@@ -148,10 +180,28 @@ SubmissionRecord SubmissionRecordingScope::finish_and_take_record() {
   SubmissionRecord submission_record;
   submission_record.committed_command_buffer_count =
       static_cast<int>(recording_state_->committed_buffers.size());
-  for (MTL::CommandBuffer* committed_buffer : recording_state_->committed_buffers) {
-    committed_buffer->waitUntilCompleted();
-    read_window(committed_buffer, submission_record.command_buffer_windows);
-    committed_buffer->release();
+  const double origin_seconds = recording_state_->committed_buffers.empty()
+      ? 0.0
+      : recording_state_->committed_buffers.front().commit_host_seconds;
+  double previous_gpu_end_seconds = 0.0;
+  bool has_previous_gpu_window = false;
+  int buffer_index = 0;
+  for (const CommittedBufferEntry& entry : recording_state_->committed_buffers) {
+    entry.command_buffer->waitUntilCompleted();
+    const std::size_t before_count = submission_record.command_buffer_windows.size();
+    read_window(entry.command_buffer, submission_record.command_buffer_windows);
+    if (submission_record.command_buffer_windows.size() > before_count) {
+      const GpuWindow& gpu_window = submission_record.command_buffer_windows.back();
+      CommandBufferRecord buffer_record = build_command_buffer_record(
+          buffer_index++, origin_seconds, entry.commit_host_seconds, gpu_window,
+          has_previous_gpu_window, previous_gpu_end_seconds);
+      submission_record.total_command_buffer_gap_microseconds +=
+          buffer_record.gpu_gap_before_microseconds;
+      previous_gpu_end_seconds = std::max(previous_gpu_end_seconds, gpu_window.finished_seconds);
+      has_previous_gpu_window = true;
+      submission_record.command_buffers.push_back(std::move(buffer_record));
+    }
+    entry.command_buffer->release();
   }
   submission_record.blocking_wait_count = recording_state_->blocking_wait_count;
   submission_record.blocking_wait_microseconds = recording_state_->blocking_wait_microseconds;

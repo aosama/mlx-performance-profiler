@@ -10,16 +10,24 @@
 // API's callback alike.
 
 #include "graph_factory.h"
+#include "host_span_recorder.h"
+#include "submission_recorder.h"
 
 #include <string>
 #include <vector>
 
 namespace mlx_perf {
 
-// Each call's duration, in microseconds, for one pass, in call order.
+// Each call's duration, in microseconds, for one pass, in call order, plus
+// any mid-build GPU submissions, blocking waits, or host spans recorded while
+// building the graph (#78, #82).
 struct GraphBuildPass {
   std::string pass_name;
   std::vector<double> call_microseconds;
+  int mid_build_command_buffer_count = 0;
+  int mid_build_blocking_wait_count = 0;
+  double mid_build_blocking_wait_microseconds = 0.0;
+  std::vector<HostSpan> host_spans;
 };
 
 class TimedGraphFactory final : public GraphFactory {
@@ -39,7 +47,9 @@ class TimedGraphFactory final : public GraphFactory {
   const std::vector<GraphBuildPass>& build_passes() const { return build_passes_; }
 
  private:
-  void record_call(double call_microseconds) const;
+  void record_call(double call_microseconds,
+                   const SubmissionRecord& mid_build_submissions,
+                   std::vector<HostSpan> call_host_spans) const;
 
   const GraphFactory& timed_factory_;
   // Mutable: GraphFactory's build methods are const (building a graph does
