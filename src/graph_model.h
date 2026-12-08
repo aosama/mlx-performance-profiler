@@ -29,6 +29,14 @@ struct GraphNode {
   std::string dtype_string;    // "float32"
   size_t output_bytes = 0;     // materialization size of this node's output
   bool has_primitive = false;  // false only for input leaves
+  // Layout metadata captured before evaluation detaches inputs (#72, #86):
+  // false when the array is a known strided/transposed view.
+  bool is_row_contiguous = true;
+  bool has_non_contiguous_input = false;
+  // Identity and size of the primary input array (even when that input is an
+  // evaluated leaf outside GpuTimeline::nodes) for parent-buffer lineage.
+  std::uintptr_t primary_input_array_id = 0;
+  size_t primary_input_bytes = 0;
   // A custom Metal kernel reports the primitive name "CustomKernel" whatever
   // it computes; this is MLX's name for the kernel, "custom_kernel_" + the
   // author's name (+ a template-argument hash), empty for other primitives,

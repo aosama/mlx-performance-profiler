@@ -58,17 +58,51 @@ std::string read_kernel_name(const mlx::core::Primitive& node_primitive) {
   return std::get<0>(custom_kernel.state());
 }
 
+// Available arrays carry exact MLX stride flags. Unevaluated views (Transpose,
+// Broadcast, or a Slice narrowing the innermost axis) produce non-row-contiguous
+// layouts even before MLX computes their final stride flags.
+bool is_non_row_contiguous_array(const array& tensor) {
+  if (tensor.is_available()) {
+    return !tensor.flags().row_contiguous;
+  }
+  if (!tensor.has_primitive()) {
+    return false;
+  }
+  const std::string_view primitive_name = tensor.primitive().name();
+  if (primitive_name == "Transpose" || primitive_name == "Broadcast" ||
+      primitive_name == "BroadcastAxes") {
+    return true;
+  }
+  if (primitive_name == "Slice" && !tensor.inputs().empty() && tensor.ndim() >= 2) {
+    const array& source = tensor.inputs().front();
+    return source.ndim() == tensor.ndim() && tensor.shape(-1) < source.shape(-1);
+  }
+  return false;
+}
+
 GraphNode build_node(const array& node, NodeNamer& plan_namer) {
   GraphNode captured_node{.handle = node};
   captured_node.array_id = node.id();
   captured_node.label = plan_namer.get_name(node);
   captured_node.has_primitive = node.has_primitive();
   describe_output(node, captured_node);
+  captured_node.is_row_contiguous = !is_non_row_contiguous_array(node);
   if (node.has_primitive()) {
     captured_node.op_name = node.primitive().name();
     captured_node.stream_index = node.primitive().stream().index;
     captured_node.kernel_name = read_kernel_name(node.primitive());
     captured_node.work = estimate_node_work(node);
+    const auto& inputs = node.inputs();
+    if (!inputs.empty()) {
+      captured_node.primary_input_array_id = inputs.front().id();
+      captured_node.primary_input_bytes = inputs.front().nbytes();
+      for (const array& input_tensor : inputs) {
+        if (is_non_row_contiguous_array(input_tensor)) {
+          captured_node.has_non_contiguous_input = true;
+          break;
+        }
+      }
+    }
   }
   return captured_node;
 }

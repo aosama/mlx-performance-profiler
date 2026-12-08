@@ -1,8 +1,14 @@
 #include "plan_advisor.h"
 
+#include "advisor_rules/memory_access_path_rule.h"
+#include "advisor_rules/overlapping_slice_hoist_rule.h"
 #include "advisor_rules/projection_pushdown_rule.h"
 #include "advisor_rules/redundant_materialization_rule.h"
+#include "advisor_rules/serial_bubble_and_spill_rule.h"
 #include "advisor_rules/sibling_projection_fusion_rule.h"
+#include "advisor_rules/sparse_gather_amplification_rule.h"
+#include "advisor_rules/strided_copy_and_tiny_chain_rule.h"
+#include "advisor_rules/topk_over_materialization_rule.h"
 #include "advisor_rules/whole_stage_fusion_rule.h"
 #include "dispatch_occupancy.h"
 #include "timed_unit_work.h"
@@ -186,6 +192,12 @@ std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_c
   evaluate_sibling_projection_fusion_rule(advisor_context, findings);
   evaluate_whole_stage_fusion_rule(advisor_context, findings);
   evaluate_redundant_materialization_rule(advisor_context, findings);
+  evaluate_topk_over_materialization_rule(advisor_context, findings);
+  evaluate_sparse_gather_amplification_rule(advisor_context, findings);
+  evaluate_serial_bubble_and_spill_rule(advisor_context, findings);
+  evaluate_overlapping_slice_hoist_rule(advisor_context, findings);
+  evaluate_memory_access_path_rule(advisor_context, findings);
+  evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
   deduplicate_and_sort_findings(findings);
   return findings;
 }

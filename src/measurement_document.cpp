@@ -111,6 +111,8 @@ Object build_node_identity(const NodeTimeline& node_timeline, std::size_t positi
   node_record["shape"] = number_array(graph_node.shape_dimensions);
   node_record["dtype"] = json_text(graph_node.dtype_string);
   node_record["output_bytes"] = json_number(static_cast<double>(graph_node.output_bytes));
+  node_record["is_row_contiguous"] = JsonValue(graph_node.is_row_contiguous);
+  node_record["has_non_contiguous_input"] = JsonValue(graph_node.has_non_contiguous_input);
   node_record["input_positions"] = number_array(node_timeline.input_positions);
   node_record["cross_stream_input_positions"] =
       number_array(node_timeline.cross_stream_producer_positions);
