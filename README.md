@@ -109,7 +109,7 @@ report itself not found instead of stopping your configure.
 include(FetchContent)
 FetchContent_Declare(mlx_perf
   GIT_REPOSITORY https://github.com/aosama/mlx-performance-profiler.git
-  GIT_TAG v0.7.0)
+  GIT_TAG v0.8.0)
 FetchContent_MakeAvailable(mlx_perf)   # with -DMLX_PREFIX=... on your command line
 target_link_libraries(my_test PRIVATE mlx_perf::mlx_perf)
 ```
