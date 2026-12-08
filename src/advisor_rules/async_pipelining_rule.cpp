@@ -19,17 +19,21 @@ bool is_timed_pass(const std::string& pass_name) {
 }
 
 AdvisorFinding build_partial_graph_finding(std::size_t executed_node_count,
-                                           int mid_build_command_buffers) {
+                                           int mid_build_command_buffers,
+                                           int total_timed_calls) {
+  const int per_call_buffers = total_timed_calls > 0
+      ? (mid_build_command_buffers + total_timed_calls / 2) / total_timed_calls
+      : mid_build_command_buffers;
   AdvisorFinding partial_finding;
   partial_finding.rule_id = "partial_graph_mid_build_submission";
   partial_finding.category = "measurement_integrity";
-  partial_finding.severity = AdvisorSeverity::high_impact;
-  partial_finding.title = "Mid-build async GPU submission detected (" +
-                          std::to_string(mid_build_command_buffers) +
-                          " command buffer(s)) — graph capture covers only trailing suffix";
-  partial_finding.summary = "The graph callback submitted " +
+  partial_finding.severity = AdvisorSeverity::info;
+  partial_finding.title = "Mid-build GPU submission (" + std::to_string(per_call_buffers) +
+                          " command buffer(s)/call) — graph capture covers trailing suffix only";
+  partial_finding.summary = "The graph callback submitted " + std::to_string(per_call_buffers) +
+                            " GPU command buffer(s)/call (" +
                             std::to_string(mid_build_command_buffers) +
-                            " GPU command buffer(s) before returning fresh outputs, so "
+                            " across timed passes) before returning fresh outputs, so "
                             "executed_node_count (" +
                             std::to_string(executed_node_count) +
                             ") and measured_gpu_execution_us observe only the unevaluated tail.";
@@ -39,6 +43,7 @@ AdvisorFinding build_partial_graph_finding(std::size_t executed_node_count,
   partial_finding.evidence = {
       {"executed_node_count", std::to_string(executed_node_count)},
       {"mid_build_command_buffers", std::to_string(mid_build_command_buffers)},
+      {"mid_build_command_buffers_per_call", std::to_string(per_call_buffers)},
   };
   return partial_finding;
 }
@@ -91,7 +96,8 @@ void evaluate_async_pipelining_rule(const PlanAdvisorContext& advisor_context,
   }
   if (mid_build_command_buffers > 0) {
     findings.push_back(build_partial_graph_finding(
-        advisor_context.gpu_timeline.nodes.size(), mid_build_command_buffers));
+        advisor_context.gpu_timeline.nodes.size(), mid_build_command_buffers,
+        static_cast<int>(build_call_samples.size())));
     return;
   }
   if (build_call_samples.empty() ||

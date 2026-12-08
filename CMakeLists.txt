@@ -113,6 +113,7 @@ add_library(mlx_perf STATIC
     src/work_limits.cpp
     src/timed_unit_work.cpp
     src/operation_totals.cpp
+    src/advisor_foundations.cpp
     src/plan_advisor.cpp
     src/plan_advisor_record.cpp
     src/advisor_rules/projection_pushdown_rule.cpp
@@ -128,6 +129,7 @@ add_library(mlx_perf STATIC
     src/advisor_rules/occupancy_cliff_rule.cpp
     src/advisor_rules/host_stall_rule.cpp
     src/advisor_rules/async_pipelining_rule.cpp
+    src/advisor_rules/cross_stream_stall_rule.cpp
     src/advisor_rules/command_buffer_fragmentation_rule.cpp
     src/advisor_rules/gemm_fusion_readiness_rule.cpp
     src/work_record.cpp

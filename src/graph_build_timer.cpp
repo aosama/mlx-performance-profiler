@@ -1,5 +1,8 @@
 #include "graph_build_timer.h"
 
+#include "gpu_busy_time.h"
+#include "gpu_host_clock.h"
+
 #include <chrono>
 #include <memory>
 
@@ -16,6 +19,7 @@ double microseconds_between(Clock::time_point started_at, Clock::time_point fini
 
 struct TimedBuildCapture {
   double call_microseconds = 0.0;
+  double mid_build_gpu_busy_microseconds = 0.0;
   SubmissionRecord mid_build_submissions;
   std::vector<HostSpan> host_spans;
 };
@@ -26,11 +30,18 @@ auto execute_with_build_capture(BuildAction&& build_action, TimedBuildCapture& c
   HostSpanRecordingScope host_span_scope;
   std::unique_ptr<SubmissionRecordingScope> submission_scope =
       observe_submissions ? std::make_unique<SubmissionRecordingScope>() : nullptr;
+  const double gpu_host_started_seconds = observe_submissions ? current_gpu_host_seconds() : 0.0;
   const Clock::time_point started_at = Clock::now();
   auto built_output = build_action();
   capture.call_microseconds = microseconds_between(started_at, Clock::now());
+  const double gpu_host_finished_seconds = observe_submissions ? current_gpu_host_seconds() : 0.0;
   capture.mid_build_submissions =
       submission_scope ? submission_scope->finish_and_take_record() : SubmissionRecord{};
+  if (!capture.mid_build_submissions.command_buffer_windows.empty()) {
+    capture.mid_build_gpu_busy_microseconds = measure_gpu_busy_microseconds(
+        capture.mid_build_submissions.command_buffer_windows,
+        gpu_host_started_seconds, gpu_host_finished_seconds);
+  }
   capture.host_spans = host_span_scope.take_spans();
   return built_output;
 }
@@ -52,8 +63,8 @@ std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph() const {
   TimedBuildCapture capture;
   std::vector<mlx::core::array> output_arrays = execute_with_build_capture(
       [this]() { return timed_factory_.build_fresh_graph(); }, capture);
-  record_call(capture.call_microseconds, capture.mid_build_submissions,
-              std::move(capture.host_spans));
+  record_call(capture.call_microseconds, capture.mid_build_gpu_busy_microseconds,
+              capture.mid_build_submissions, std::move(capture.host_spans));
   return output_arrays;
 }
 
@@ -63,8 +74,8 @@ std::vector<mlx::core::array> TimedGraphFactory::build_fresh_graph_for_round(
   std::vector<mlx::core::array> output_arrays = execute_with_build_capture(
       [this, round_index]() { return timed_factory_.build_fresh_graph_for_round(round_index); },
       capture);
-  record_call(capture.call_microseconds, capture.mid_build_submissions,
-              std::move(capture.host_spans));
+  record_call(capture.call_microseconds, capture.mid_build_gpu_busy_microseconds,
+              capture.mid_build_submissions, std::move(capture.host_spans));
   return output_arrays;
 }
 
@@ -72,12 +83,13 @@ StagedGraph TimedGraphFactory::build_fresh_staged_graph() const {
   TimedBuildCapture capture;
   StagedGraph staged_graph = execute_with_build_capture(
       [this]() { return timed_factory_.build_fresh_staged_graph(); }, capture);
-  record_call(capture.call_microseconds, capture.mid_build_submissions,
-              std::move(capture.host_spans));
+  record_call(capture.call_microseconds, capture.mid_build_gpu_busy_microseconds,
+              capture.mid_build_submissions, std::move(capture.host_spans));
   return staged_graph;
 }
 
 void TimedGraphFactory::record_call(double call_microseconds,
+                                    double mid_build_gpu_busy_microseconds,
                                     const SubmissionRecord& mid_build_submissions,
                                     std::vector<HostSpan> call_host_spans) const {
   if (build_passes_.empty()) {
@@ -92,6 +104,7 @@ void TimedGraphFactory::record_call(double call_microseconds,
   current_pass.mid_build_blocking_wait_count += mid_build_submissions.blocking_wait_count;
   current_pass.mid_build_blocking_wait_microseconds +=
       mid_build_submissions.blocking_wait_microseconds;
+  current_pass.mid_build_gpu_busy_microseconds += mid_build_gpu_busy_microseconds;
   for (HostSpan& span : call_host_spans) {
     current_pass.host_spans.push_back(std::move(span));
   }

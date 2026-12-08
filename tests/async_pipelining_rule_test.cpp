@@ -62,7 +62,8 @@ void should_warn_on_partial_graph_when_mid_build_async_submission_occurred() {
   const std::vector<AdvisorFinding> findings = run_rule(run);
   EXPECT_TRUE(findings.size() == 1);
   EXPECT_TRUE(findings[0].rule_id == "partial_graph_mid_build_submission");
-  EXPECT_TRUE(findings[0].severity == AdvisorSeverity::high_impact);
+  EXPECT_TRUE(findings[0].severity == AdvisorSeverity::info);
+  EXPECT_TRUE(findings[0].evidence.at("mid_build_command_buffers_per_call") == "3");
 }
 
 // --- edge / boundary & negative ---

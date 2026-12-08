@@ -93,6 +93,20 @@ void should_not_flag_when_slice_narrows_feature_axis_or_follows_attention() {
   EXPECT_TRUE(run_rule(run).empty());
 }
 
+void should_not_push_row_slice_across_opaque_custom_kernel() {
+  VariantMeasurement run;
+  const int custom = advisor_fixture::append_node(
+      run, {"K", "CustomKernel", {1, 256, 1024}, "[1, 256, 1024]", "bfloat16",
+            524'288, 0, {}, 800.0, 2.0, 810.0, 0, 0, false, 0.0, 64, true,
+            "custom_kernel_sequence_mixing_gdn"});
+  advisor_fixture::append_node(
+      run, {"S", "Slice", {1, 1, 1024}, "[1, 1, 1024]", "bfloat16",
+            2'048, 0, {custom}, 1.0});
+  advisor_fixture::finalize_run(run);
+
+  EXPECT_TRUE(run_rule(run).empty());
+}
+
 } // namespace
 
 int main() {
@@ -100,5 +114,6 @@ int main() {
       TEST_CASE(should_flag_stateless_row_wise_chain_before_trailing_token_slice),
       TEST_CASE(should_stop_walking_at_multi_consumer_branch_points),
       TEST_CASE(should_not_flag_when_slice_narrows_feature_axis_or_follows_attention),
+      TEST_CASE(should_not_push_row_slice_across_opaque_custom_kernel),
   });
 }

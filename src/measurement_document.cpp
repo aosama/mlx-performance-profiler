@@ -300,6 +300,7 @@ JsonValue build_graph_build_records(const std::vector<GraphBuildPass>& graph_bui
         {"mid_build_blocking_waits", json_number(build_pass.mid_build_blocking_wait_count)},
         {"mid_build_blocking_wait_us",
          json_number(build_pass.mid_build_blocking_wait_microseconds)},
+        {"mid_build_gpu_busy_us", json_number(build_pass.mid_build_gpu_busy_microseconds)},
         {"host_spans", build_host_spans_record(build_pass.host_spans)}}));
   }
   return JsonValue(std::move(pass_records));

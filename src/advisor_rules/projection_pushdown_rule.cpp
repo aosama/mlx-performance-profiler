@@ -11,21 +11,8 @@
 namespace mlx_perf {
 namespace {
 
-// Operations whose output at token row r depends only on input row r (along the
-// penultimate sequence axis), so slicing rows before them preserves math.
-const std::set<std::string_view> STATELESS_ROW_WISE_OPS = {
-    "Matmul", "MatMul", "AddMM", "QuantizedMatmul", "GatherMM", "GatherQMM",
-    "RMSNorm", "LayerNorm", "Add", "Subtract", "Multiply", "Divide",
-    "Sigmoid", "SiLU", "GELU", "Exp", "Sqrt", "Rsqrt", "Square",
-    "Softmax", "AsType", "CustomKernel"};
-
-// Sequence-mixing operations cannot have a downstream row slice pushed across
-// them because each output row depends on other sequence positions.
-bool is_stateless_row_wise_op(const std::string& op_name) {
-  if (STATELESS_ROW_WISE_OPS.contains(op_name)) {
-    return true;
-  }
-  return op_name.rfind("Compiled", 0) == 0;
+bool is_stateless_row_wise_op(const PlanAdvisorContext& advisor_context, int node_position) {
+  return advisor_context.node_position_to_profile[node_position].semantics.is_stateless_row_wise;
 }
 
 struct RowSliceReduction {
@@ -78,7 +65,7 @@ std::vector<int> collect_pushable_chain(const PlanAdvisorContext& advisor_contex
          static_cast<std::size_t>(current_position) < advisor_context.gpu_timeline.nodes.size() &&
          visited_positions.insert(current_position).second) {
     const GraphNode* current_node = advisor_context.gpu_timeline.nodes[current_position].node;
-    if (current_node == nullptr || !is_stateless_row_wise_op(current_node->op_name) ||
+    if (current_node == nullptr || !is_stateless_row_wise_op(advisor_context, current_position) ||
         !has_matching_row_count(*current_node, row_axis, producer_rows)) {
       break;
     }

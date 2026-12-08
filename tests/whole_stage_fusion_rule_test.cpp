@@ -123,6 +123,25 @@ void should_not_flag_well_occupied_bandwidth_saturated_elementwise_chain() {
   EXPECT_TRUE(run_rule(run).empty());
 }
 
+void should_not_flag_opaque_custom_kernel_chain_as_compile_fusible() {
+  VariantMeasurement run;
+  const int k0 = advisor_fixture::append_node(
+      run, {"K0", "CustomKernel", {1, 64, 512}, "[1, 64, 512]", "bfloat16",
+            65'536, 0, {}, 500.0, 2.0, 510.0, 65'536, 65'536, false, 0.0, 64, true,
+            "custom_kernel_a"});
+  const int k1 = advisor_fixture::append_node(
+      run, {"K1", "CustomKernel", {1, 64, 512}, "[1, 64, 512]", "bfloat16",
+            65'536, 0, {k0}, 500.0, 2.0, 510.0, 65'536, 65'536, false, 0.0, 64, true,
+            "custom_kernel_b"});
+  advisor_fixture::append_node(
+      run, {"K2", "CustomKernel", {1, 64, 512}, "[1, 64, 512]", "bfloat16",
+            65'536, 0, {k1}, 500.0, 2.0, 510.0, 65'536, 65'536, false, 0.0, 64, true,
+            "custom_kernel_c"});
+  advisor_fixture::finalize_run(run, 32);
+
+  EXPECT_TRUE(run_rule(run).empty());
+}
+
 } // namespace
 
 int main() {
@@ -131,5 +150,6 @@ int main() {
       TEST_CASE(should_detect_linear_chain_immediately_following_a_candidate_fanout),
       TEST_CASE(should_not_flag_chain_shorter_than_three_or_broken_by_zero_launch_view),
       TEST_CASE(should_not_flag_well_occupied_bandwidth_saturated_elementwise_chain),
+      TEST_CASE(should_not_flag_opaque_custom_kernel_chain_as_compile_fusible),
   });
 }
