@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/crossover-record.schema.json",
+  "title": "mlx-performance-profiler crossover search record, schema version 2",
+  "description": "Bracketed binary crossover search probes and break-even interval emitted by mlx_perf_find_crossover_to_report (#84).",
+  "type": "object",
+  "required": [
+    "first_candidate_win",
+    "kind",
+    "last_baseline_win",
+    "parameter_name",
+    "probes",
+    "range_high",
+    "range_low",
+    "schema_version",
+    "status"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "kind": { "const": "crossover" },
+    "parameter_name": { "type": "string" },
+    "status": {
+      "enum": [
+        "found",
+        "candidate_always_faster",
+        "candidate_always_slower",
+        "inconclusive_endpoints"
+      ]
+    },
+    "range_low": { "type": "number" },
+    "range_high": { "type": "number" },
+    "last_baseline_win": { "type": ["number", "null"] },
+    "first_candidate_win": { "type": ["number", "null"] },
+    "probes": { "type": "array", "items": { "type": "object" } }
+  }
+}

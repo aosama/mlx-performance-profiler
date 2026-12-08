@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/kernel-variant-sweep-record.schema.json",
+  "title": "mlx-performance-profiler kernel variant sweep record, schema version 2",
+  "description": "Ranked template-parameter kernel sweep with output agreement and barrier-vs-SRAM tradeoff annotations emitted by mlx_perf_sweep_kernel_variants_to_report (#87).",
+  "type": "object",
+  "required": [
+    "baseline_name",
+    "best_speedup_vs_baseline",
+    "kind",
+    "ranked_variants",
+    "schema_version",
+    "winning_variant_name"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "kind": { "const": "kernel_variant_sweep" },
+    "baseline_name": { "type": "string" },
+    "winning_variant_name": { "type": "string" },
+    "best_speedup_vs_baseline": { "type": "number" },
+    "ranked_variants": { "type": "array", "items": { "type": "object" } }
+  }
+}

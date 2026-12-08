@@ -129,6 +129,7 @@ add_library(mlx_perf STATIC
     src/advisor_rules/host_stall_rule.cpp
     src/advisor_rules/async_pipelining_rule.cpp
     src/advisor_rules/command_buffer_fragmentation_rule.cpp
+    src/advisor_rules/gemm_fusion_readiness_rule.cpp
     src/work_record.cpp
     src/host_span_recorder.cpp
     src/graph_build_timer.cpp
@@ -188,6 +189,17 @@ add_library(mlx_perf STATIC
     src/sweep_measurement.cpp
     src/sweep_record.cpp
     src/report_sweep_page.cpp
+    src/profile_diff.cpp
+    src/profile_diff_record.cpp
+    src/report_profile_diff_page.cpp
+    src/multi_row_scaling_audit.cpp
+    src/report_multi_row_audit_section.cpp
+    src/speculative_plan_simulator.cpp
+    src/speculative_plan_record.cpp
+    src/report_speculative_plan_section.cpp
+    src/sweep_cliff_analysis.cpp
+    src/crossover_finder.cpp
+    src/kernel_variant_sweep.cpp
     src/measurement_document.cpp
     src/measurement_file.cpp
     src/json_value.cpp
@@ -200,6 +212,7 @@ add_library(mlx_perf STATIC
     src/mlx_perf_c_api_procedures.cpp
     src/mlx_perf_c_api_rounds.cpp
     src/mlx_perf_c_api_sweeps.cpp
+    src/mlx_perf_c_api_wave4.cpp
     src/mlx_perf_c_api_wired_memory.cpp)
 add_library(mlx_perf::mlx_perf ALIAS mlx_perf)
 # Consumers see the C API alone, installed or built from source.
@@ -271,6 +284,11 @@ if(MLX_PERF_BUILD_TOOLS)
   add_executable(mlx_perf_server src/mlx_perf_server.cpp)
   target_link_libraries(mlx_perf_server PRIVATE mlx_perf_live_view mlx_perf_demo_model)
   mlx_perf_apply_project_settings(mlx_perf_server)
+
+  # Profile diff & multi-row scaling audit CLI (#74, #79).
+  add_executable(mlx_perf_diff src/mlx_perf_diff.cpp)
+  target_link_libraries(mlx_perf_diff PRIVATE mlx_perf_internal)
+  mlx_perf_apply_project_settings(mlx_perf_diff)
 endif()
 
 # Install rules only for a top-level build by default: a project that pulls
