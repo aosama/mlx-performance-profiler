@@ -119,6 +119,12 @@ add_library(mlx_perf STATIC
     src/advisor_rules/sibling_projection_fusion_rule.cpp
     src/advisor_rules/whole_stage_fusion_rule.cpp
     src/advisor_rules/redundant_materialization_rule.cpp
+    src/advisor_rules/topk_over_materialization_rule.cpp
+    src/advisor_rules/sparse_gather_amplification_rule.cpp
+    src/advisor_rules/serial_bubble_and_spill_rule.cpp
+    src/advisor_rules/overlapping_slice_hoist_rule.cpp
+    src/advisor_rules/memory_access_path_rule.cpp
+    src/advisor_rules/strided_copy_and_tiny_chain_rule.cpp
     src/work_record.cpp
     src/graph_build_timer.cpp
     src/telemetry.cpp

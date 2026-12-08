@@ -554,8 +554,10 @@
           "gpu_idle_before_us",
           "gpu_scheduling_us",
           "gpu_started_us",
+          "has_non_contiguous_input",
           "input_positions",
           "is_compute_gpu_measured",
+          "is_row_contiguous",
           "issue_finished_us",
           "issue_started_us",
           "kernel_dispatches",
@@ -615,6 +617,14 @@
           "output_bytes": {
             "type": "integer",
             "description": "Bytes the node's output occupies."
+          },
+          "is_row_contiguous": {
+            "type": "boolean",
+            "description": "False when the node's output is a known strided or transposed view (#72)."
+          },
+          "has_non_contiguous_input": {
+            "type": "boolean",
+            "description": "True when any input array to this node is non-row-contiguous (#72)."
           },
           "overlapped_with_gpu_us": {
             "type": [

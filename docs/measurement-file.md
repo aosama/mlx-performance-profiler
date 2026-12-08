@@ -111,6 +111,7 @@ Identity and structure:
 | `op_name` | the primitive's name, e.g. `"Matmul"` |
 | `kernel_name` | for a custom kernel, Metal or CUDA (`op_name` `"CustomKernel"`): MLX's name for it, `"custom_kernel_"` plus the author's name. Otherwise `null` |
 | `stream_index`, `shape`, `dtype`, `output_bytes` | where it ran and what it produced |
+| `is_row_contiguous`, `has_non_contiguous_input` | layout flags captured before evaluation (`false` on strided/transposed views; `true` when any input is non-row-contiguous) |
 | `input_positions` | every producer it reads |
 | `cross_stream_input_positions` | the producers that are on other streams |
 | `previous_on_stream_position` | the node before it on its stream, or `null` |

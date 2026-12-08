@@ -35,6 +35,14 @@ struct SyntheticNodeSpec {
   double arithmetic_ops = 0.0;
   std::uint64_t threadgroups = 64;
   bool launch_kernel = true;
+  std::string kernel_name;
+  bool is_row_contiguous = true;
+  bool has_non_contiguous_input = false;
+  std::uintptr_t array_id = 0;
+  std::uintptr_t primary_input_array_id = 0;
+  std::size_t primary_input_bytes = 0;
+  double wait_on_gpu_us = 0.0;
+  std::uint64_t max_threads_per_threadgroup = 0;
 };
 
 inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
@@ -47,6 +55,12 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
   node.output_bytes = spec.output_bytes;
   node.stream_index = spec.stream_index;
   node.has_primitive = true;
+  node.kernel_name = spec.kernel_name;
+  node.is_row_contiguous = spec.is_row_contiguous;
+  node.has_non_contiguous_input = spec.has_non_contiguous_input;
+  node.array_id = spec.array_id;
+  node.primary_input_array_id = spec.primary_input_array_id;
+  node.primary_input_bytes = spec.primary_input_bytes;
   node.work.bytes_read = spec.bytes_read > 0 ? spec.bytes_read : spec.output_bytes;
   node.work.bytes_written = spec.bytes_written > 0 ? spec.bytes_written : spec.output_bytes;
   node.work.is_arithmetic_counted = spec.is_arithmetic_counted;
@@ -59,6 +73,7 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
   timeline_node.input_positions = spec.input_positions;
   timeline_node.breakdown.compute_microseconds = spec.compute_us;
   timeline_node.breakdown.scheduler_delay_microseconds = spec.scheduler_delay_us;
+  timeline_node.breakdown.wait_on_gpu_microseconds = spec.wait_on_gpu_us;
   timeline_node.breakdown.is_compute_measured = true;
   run.gpu_timeline.nodes.push_back(std::move(timeline_node));
   run.gpu_timeline.measured_gpu_compute_microseconds += spec.compute_us;
@@ -69,6 +84,7 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
     KernelDispatch dispatch;
     dispatch.grid = {spec.threadgroups, 1, 1};
     dispatch.threads_per_threadgroup = {256, 1, 1};
+    dispatch.max_threads_per_threadgroup = spec.max_threads_per_threadgroup;
     launches.push_back(dispatch);
   }
   run.serial_telemetry.attributed_nodes.push_back(
