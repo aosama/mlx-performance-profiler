@@ -5,6 +5,7 @@
   "description": "One measured variant, as written by mlx_perf_profile_to_report and mlx_perf_profile_to_measurements. Times are microseconds; null means not measured, never zero. New fields may appear without a version change: ignore fields you do not know.",
   "type": "object",
   "required": [
+    "advisor",
     "backend",
     "granularity",
     "job",
@@ -1370,6 +1371,83 @@
               "neither",
               null
             ]
+          }
+        }
+      }
+    },
+    "advisor": {
+      "type": "object",
+      "description": "Deterministic cost-based Plan Advisor findings over the executed graph, ranked descending by estimated GPU time and memory traffic savings (#75).",
+      "required": [
+        "finding_count",
+        "findings"
+      ],
+      "properties": {
+        "finding_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "category",
+              "estimated_savings_bytes",
+              "estimated_savings_us",
+              "evidence",
+              "node_positions",
+              "recommendation",
+              "rule_id",
+              "severity",
+              "summary",
+              "title"
+            ],
+            "properties": {
+              "rule_id": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning",
+                  "high_impact"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "recommendation": {
+                "type": "string"
+              },
+              "node_positions": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "estimated_savings_us": {
+                "type": "number",
+                "minimum": 0
+              },
+              "estimated_savings_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "evidence": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

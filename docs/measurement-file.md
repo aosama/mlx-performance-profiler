@@ -53,6 +53,7 @@ by the test suite:
 | `streams` | one record per MLX stream used |
 | `nodes` | one record per executed primitive |
 | `operation_totals` | executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)`, sorted descending by cost |
+| `advisor` | deterministic cost-based Plan Advisor findings ranked by estimated GPU time and memory traffic savings |
 | `stages` | one record per stage task; empty when `per_node` |
 
 ## `job`
@@ -191,6 +192,10 @@ granularity** section explains what that window includes.
 ## `operation_totals[]`
 
 Executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)` and sorted descending by cost: `node_count`, `total_compute_us` (matching the sum of GPU-measured nodes; `null` in `per_stage` runs), `share_of_gpu_execution`, `total_serial_duration_us`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops` (`null` when uncounted), and aggregate roofline judgement (`data_movement_share`, `arithmetic_share`, `limited_by`).
+
+## `advisor`
+
+Deterministic cost-based Plan Advisor output (`finding_count`, `findings[]`), ranked descending by `estimated_savings_us` then `estimated_savings_bytes`. Each finding carries `rule_id`, `category`, `severity` (`"info"`, `"warning"`, or `"high_impact"`), `title`, `summary`, `recommendation`, `node_positions` (into `nodes[]`), `estimated_savings_us`, `estimated_savings_bytes`, and a string-valued `evidence` map.
 
 ## `streams[]`
 

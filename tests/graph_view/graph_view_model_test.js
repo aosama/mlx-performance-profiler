@@ -219,3 +219,10 @@ test("should_show_unmeasured_values_as_not_available_rather_than_zero", () => {
   const cost = graphView.describeNodeCost(nodeRecord(0, { compute_us: null, serial_duration_us: null }));
   assert.deepEqual(cost, { microseconds: 0, prefix: "" });
 });
+
+test("should_parse_deduplicate_and_filter_advisor_node_position_lists", () => {
+  assert.deepEqual(graphView.parseNodePositionList("1, 2, 3, 2"), [1, 2, 3]);
+  assert.deepEqual(graphView.parseNodePositionList("0, -1, bad, 4.5, 7"), [0, 7]);
+  assert.deepEqual(graphView.parseNodePositionList(""), []);
+  assert.deepEqual(graphView.parseNodePositionList(null), []);
+});

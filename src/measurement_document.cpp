@@ -4,6 +4,8 @@
 #include "mixed_stream_overlap.h"
 #include "mlx_perf/mlx_perf_version.h"
 #include "operation_totals.h"
+#include "plan_advisor.h"
+#include "plan_advisor_record.h"
 #include "timed_units.h"
 #include "timed_unit_work.h"
 #include "timeline_dependencies.h"
@@ -328,6 +330,12 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
   const std::vector<TimedUnit> timed_units = collect_timed_units(gpu_timeline);
   const std::vector<JsonValue> unit_to_gpu_idle_before = compute_gpu_idle_before(timed_units);
   const MixedStreamOverlap mixed_overlap = analyze_mixed_stream_overlap(gpu_timeline);
+  const std::vector<OperationTotal> operation_totals = compute_operation_totals(
+      gpu_timeline, variant_measurement.serial_telemetry, variant_measurement.machine_ceilings);
+  const PlanAdvisorContext advisor_context = build_plan_advisor_context(
+      variant_measurement.timeline_graph, gpu_timeline, variant_measurement.serial_telemetry,
+      variant_measurement.job_totals, variant_measurement.machine_ceilings, operation_totals);
+  const std::vector<AdvisorFinding> advisor_findings = run_plan_advisor(advisor_context);
   const std::vector<JsonValue> no_unit_timing;
   return JsonValue(Object{
       {"schema_version", json_number(MEASUREMENT_SCHEMA_VERSION)},
@@ -343,10 +351,8 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
       {"nodes", build_node_records(variant_measurement,
                                    is_stage_timed ? no_unit_timing : unit_to_gpu_idle_before,
                                    mixed_overlap)},
-      {"operation_totals",
-       build_operation_totals_record(compute_operation_totals(
-           gpu_timeline, variant_measurement.serial_telemetry,
-           variant_measurement.machine_ceilings))},
+      {"operation_totals", build_operation_totals_record(operation_totals)},
+      {"advisor", build_plan_advisor_record(advisor_findings)},
       {"stages", build_stage_records(variant_measurement,
                                      is_stage_timed ? unit_to_gpu_idle_before : no_unit_timing)}});
 }

@@ -204,6 +204,11 @@
       setStatus(viewState, nodeCount === 0 ? "No nodes were executed."
         : isZoomedToReadable ? READABLE_ZOOM_HINT : "");
       renderLegend(viewState);
+      if (viewState.pendingHighlightPositions) {
+        var pendingPositions = viewState.pendingHighlightPositions;
+        viewState.pendingHighlightPositions = null;
+        applyNodeHighlights(viewState, pendingPositions);
+      }
     }
     if (!isLargeGraph) { layOut(); return; }
     // A large layout blocks for a second or more: show the notice first, and
@@ -363,6 +368,41 @@
   // same things a reader can do with the toolbar. A view of up to
   // LARGE_GRAPH_NODE_COUNT nodes is laid out before each call returns; a
   // larger one a moment later.
+  function applyNodeHighlights(viewState, nodePositions) {
+    var cy = viewState.cy;
+    clearHighlights(viewState);
+    var matchedNodes = cy.collection();
+    nodePositions.forEach(function (position) {
+      var cyNode = cy.getElementById("n" + position);
+      if (cyNode && cyNode.length > 0) { matchedNodes = matchedNodes.union(cyNode); }
+    });
+    if (matchedNodes.length === 0) {
+      setStatus(viewState, "Advisor nodes are not visible in this view.");
+      return;
+    }
+    var highlighted = matchedNodes.union(matchedNodes.edgesWith(matchedNodes));
+    cy.elements().difference(highlighted).addClass("faded");
+    matchedNodes.addClass("match");
+    cy.fit(matchedNodes, 48);
+    if (cy.zoom() > MAXIMUM_FIT_ZOOM) { cy.zoom(MAXIMUM_FIT_ZOOM); cy.center(matchedNodes); }
+    setStatus(viewState, "Advisor: highlighting " + matchedNodes.length +
+              (matchedNodes.length === 1 ? " node" : " nodes") + " · Esc clears");
+  }
+
+  function highlightNodePositions(viewState, nodePositions) {
+    if (!Array.isArray(nodePositions) || nodePositions.length === 0) { return; }
+    var hasMissingNode = nodePositions.some(function (position) {
+      return viewState.cy.getElementById("n" + position).length === 0;
+    });
+    // Switch to all-nodes view when currently showing stages or a single-stage drill-down.
+    if (viewState.isShowingStages || (hasMissingNode && viewState.graphModel.isStageTimed)) {
+      viewState.pendingHighlightPositions = nodePositions;
+      setOverviewMode(viewState, "nodes");
+      return;
+    }
+    applyNodeHighlights(viewState, nodePositions);
+  }
+
   function createController(viewState) {
     return {
       cy: viewState.cy,
@@ -374,8 +414,32 @@
         restyle(viewState);
       },
       showHotPath: function () { if (viewState.cy.elements(".hot").length === 0) { toggleHotPath(viewState); } },
+      highlightNodePositions: function (nodePositions) { highlightNodePositions(viewState, nodePositions); },
       fit: function () { fitAll(viewState); }
     };
+  }
+
+  function bindAdvisorLinks() {
+    if (graphView.isAdvisorLinksBound || typeof document === "undefined") { return; }
+    graphView.isAdvisorLinksBound = true;
+    document.addEventListener("click", function (clickEvent) {
+      var trigger = clickEvent.target && clickEvent.target.closest
+        ? clickEvent.target.closest("[data-advisor-nodes]") : null;
+      if (!trigger) { return; }
+      var positions = graphView.parseNodePositionList(trigger.getAttribute("data-advisor-nodes"));
+      if (positions.length === 0) { return; }
+      var dagSection = document.getElementById("dag");
+      if (dagSection && dagSection.scrollIntoView) {
+        dagSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      var views = graphView.mountedViews || [];
+      for (var viewIndex = 0; viewIndex < views.length; viewIndex += 1) {
+        if (views[viewIndex] && views[viewIndex].highlightNodePositions) {
+          views[viewIndex].highlightNodePositions(positions);
+          break;
+        }
+      }
+    });
   }
 
   graphView.mountAll = function () {
@@ -383,6 +447,7 @@
       globalRoot.cytoscape.use(globalRoot.cytoscapeDagre);
       graphView.isDagreRegistered = true;
     }
+    bindAdvisorLinks();
     // Kept on the namespace so a page script (or a screenshot tool) can
     // drive a view: open a stage, switch colours, fit.
     graphView.mountedViews = Array.prototype.map.call(
