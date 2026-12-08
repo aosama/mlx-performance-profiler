@@ -3,6 +3,36 @@
 Versions follow [`VERSIONING.md`](VERSIONING.md). Each release lists the
 MLX releases it was built and tested against.
 
+## 0.8.0 (2026-12-08)
+
+Tested MLX releases: 0.32.4, 0.32.5 (Metal, macOS; CUDA on Linux with
+0.32.5).
+
+A minor release under `VERSIONING.md`: adds the deterministic, cost-based
+Plan Advisor, first-principles advisor foundations, custom kernel work
+declarations, mixed-stream overlap analysis, multi-stage RoundProfiler,
+profile diffing, multi-row scaling audit, speculative plan simulator, and
+crossover / kernel-variant sweep APIs. Consumers pinning `0.7` move to
+`find_package(mlx_perf 0.8)`.
+
+### Added
+- **Cost-based Plan Advisor with first-principles foundations (#75, #72, #76, #81, #83, #85, #86, #93).**
+  Deterministic analysis rules over captured MLX DAGs grounded in explicit
+  operator semantics, statistics completeness (`WorkStatisticsStatus`),
+  authoritative GPU-measured cost resolution, physical hardware residency
+  constraints, mid-build GPU-busy decomposition (`mid_build_gpu_busy_us`),
+  and cross-stream CPU-to-GPU stall attribution (`cross_stream_cpu_stall`).
+- **Runtime attribution, host spans & multi-stage RoundProfiler (#71, #73, #78, #80, #82).**
+  Unsplit command-buffer attribution, scoped host spans, occupancy bounds,
+  regression attribution, and per-stage multi-round profiling.
+- **Profile diff, multi-row audit, speculative simulator & sweeps (#74, #77, #79, #84, #87).**
+  `mlx_perf_diff`, multi-row scaling audits, speculative plan simulation,
+  sweep cliff analysis, crossover finding, kernel-variant sweeps, and
+  GEMM fusion readiness advisories.
+- **Custom kernel work declarations (#65) and mixed-stream overlap (#68).**
+  `mlx_perf_kernel_work_declaration` for custom Metal/CUDA kernel roofline
+  accounting, cold memory sweeping, and CPU/GPU stream overlap analysis.
+
 ## 0.7.0 (2026-11-27)
 
 Tested MLX releases: 0.32.4, 0.32.5 (Metal, macOS; CUDA on Linux with
