@@ -172,6 +172,7 @@ add_library(mlx_perf STATIC
     src/latency_slices.cpp
     src/dot_writer.cpp
     src/embedded_graph_document.cpp
+    src/exported_function_job.cpp
     src/graph_view_section.cpp
     "${MLX_PERF_GRAPH_VIEW_ASSETS_SOURCE}"
     src/report_assets.cpp
@@ -308,6 +309,11 @@ if(MLX_PERF_BUILD_TOOLS)
   add_executable(mlx_perf_doctor src/mlx_perf_doctor.cpp)
   target_link_libraries(mlx_perf_doctor PRIVATE mlx_perf_internal)
   mlx_perf_apply_project_settings(mlx_perf_doctor)
+
+  # Out-of-process exported-function profiler CLI for Python and other languages (#97).
+  add_executable(mlx_perf_profile_fn src/mlx_perf_profile_fn.cpp)
+  target_link_libraries(mlx_perf_profile_fn PRIVATE mlx_perf_internal)
+  mlx_perf_apply_project_settings(mlx_perf_profile_fn)
 endif()
 
 # Install rules only for a top-level build by default: a project that pulls

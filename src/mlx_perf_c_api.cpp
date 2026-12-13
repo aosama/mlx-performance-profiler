@@ -6,6 +6,7 @@
 #include "console_output.h"
 #include "dispatch_recorder.h"
 #include "embedded_graph_document.h"
+#include "exported_function_job.h"
 #include "graph_build_timer.h"
 #include "graph_model.h"
 #include "json_writer.h"
@@ -428,6 +429,74 @@ extern "C" int mlx_perf_doctor(const char* extra_search_path,
       report_buffer[copy_length] = '\0';
     } else if (report_buffer == nullptr) {
       print_progress_line("%s", formatted.c_str());
+    }
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_profile_exported_function_to_report(
+    const char* mlxfn_path,
+    const char* inputs_safetensors_path,
+    const char* variant_name,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int compact_report,
+    mlx_perf_job_summary* summary) {
+  clear_last_c_api_error();
+  try {
+    clear_last_advisor_findings();
+    require_strings({mlxfn_path, variant_name, report_title, output_directory, report_file_base},
+                    "mlx_perf_profile_exported_function_to_report");
+    const std::string inputs_path =
+        inputs_safetensors_path != nullptr ? std::string(inputs_safetensors_path) : std::string();
+    const VariantMeasurement variant_measurement = profile_exported_function_to_report(
+        mlxfn_path, inputs_path, variant_name, report_title, output_directory, report_file_base,
+        compact_report != 0);
+    publish_profile_advisor_results(variant_measurement, mlx_perf_profile_options{});
+    if (summary != nullptr) {
+      fill_summary(variant_measurement, *summary);
+    }
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_compare_exported_functions_to_report(
+    const char* baseline_name,
+    const char* baseline_mlxfn_path,
+    const char* baseline_inputs_safetensors_path,
+    const char* candidate_name,
+    const char* candidate_mlxfn_path,
+    const char* candidate_inputs_safetensors_path,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int allow_different_outputs,
+    int compact_report,
+    mlx_perf_comparison_summary* summary) {
+  clear_last_c_api_error();
+  try {
+    require_strings({baseline_name, baseline_mlxfn_path, candidate_name, candidate_mlxfn_path,
+                     report_title, output_directory, report_file_base},
+                    "mlx_perf_compare_exported_functions_to_report");
+    const std::string baseline_inputs =
+        baseline_inputs_safetensors_path != nullptr
+            ? std::string(baseline_inputs_safetensors_path)
+            : std::string();
+    const std::string candidate_inputs =
+        candidate_inputs_safetensors_path != nullptr
+            ? std::string(candidate_inputs_safetensors_path)
+            : std::string();
+    const PairedMeasurement paired_measurement = compare_exported_functions_to_report(
+        baseline_name, baseline_mlxfn_path, baseline_inputs, candidate_name, candidate_mlxfn_path,
+        candidate_inputs, report_title, output_directory, report_file_base,
+        allow_different_outputs != 0, compact_report != 0);
+    if (summary != nullptr) {
+      fill_comparison_summary(paired_measurement, *summary);
     }
     return 0;
   } catch (...) {

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mlx-perf"
+version = "0.8.0"
+description = "Optional Python interface for mlx-performance-profiler via MLX exported functions"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+mlx = ["mlx>=0.20"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mlx_perf*"]

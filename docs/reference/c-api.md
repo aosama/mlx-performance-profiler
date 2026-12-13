@@ -212,6 +212,42 @@ int mlx_perf_doctor(const char* extra_search_path,
 
 Searches standard local locations (plus `extra_search_path` when non-`NULL`) for prebuilt MLX prefixes, compares each release against the tested set, populates `summary_out` if non-`NULL`, and writes a formatted report and fix-it list into `report_buffer` (always NUL-terminated when `report_buffer_size > 0`, or printed via console output when `report_buffer` is `NULL`). Never reads `MLX_PREFIX` from the environment.
 
+### mlx_perf_profile_exported_function_to_report
+
+```c
+int mlx_perf_profile_exported_function_to_report(
+    const char* mlxfn_path,
+    const char* inputs_safetensors_path,
+    const char* variant_name,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int compact_report,
+    mlx_perf_job_summary* summary);
+```
+
+Imports an MLX exported function (`.mlxfn`) and optional materialized inputs from a safetensors file (`arg_0`, `arg_1`, ..., `kw_<name>`), profiles the replayed graph, and writes `<output_directory>/<report_file_base>.html` and `<report_file_base>.json`. `inputs_safetensors_path` and `summary` may be `NULL`. Non-zero `compact_report` drops per-node hover payloads from the embedded HTML graph store.
+
+### mlx_perf_compare_exported_functions_to_report
+
+```c
+int mlx_perf_compare_exported_functions_to_report(
+    const char* baseline_name,
+    const char* baseline_mlxfn_path,
+    const char* baseline_inputs_safetensors_path,
+    const char* candidate_name,
+    const char* candidate_mlxfn_path,
+    const char* candidate_inputs_safetensors_path,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int allow_different_outputs,
+    int compact_report,
+    mlx_perf_comparison_summary* summary);
+```
+
+Imports two MLX exported functions (`.mlxfn`) with optional materialized safetensors inputs, runs interleaved paired rounds, and writes the full comparison report bundle (`<report_file_base>.{html,json}` plus per-variant reports and measurement files) into `output_directory`. Input paths and `summary` may be `NULL`.
+
 ### mlx_perf_version
 
 ```c
