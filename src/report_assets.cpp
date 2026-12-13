@@ -138,6 +138,10 @@ pre { background: var(--panel); border: 1px solid var(--rule); padding: 10px; ov
 .advisor-badge.severity-low { background: var(--slice-queued); }
 .advisor-category { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .advisor-rule { font-size: 11px; background: var(--lane); border-radius: 3px; padding: 1px 5px; }
+.advisor-group-count { font-size: 11px; font-weight: 600; background: var(--lane); border: 1px solid var(--rule); border-radius: 999px; padding: 1px 7px; color: var(--ink); }
+.advisor-overflow { margin-top: 10px; max-width: 980px; }
+.advisor-overflow > summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.advisor-overflow .advisor-findings { margin-top: 8px; }
 .advisor-savings { margin-left: auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .advisor-card h3 { margin: 2px 0 6px; font-size: 13px; }
 .advisor-summary, .advisor-recommendation { margin: 4px 0; font-size: 12px; }

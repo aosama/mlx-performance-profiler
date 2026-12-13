@@ -1,5 +1,6 @@
 #include "plan_advisor.h"
 
+#include "advisor_grouping.h"
 #include "advisor_rules/async_pipelining_rule.h"
 #include "advisor_rules/command_buffer_fragmentation_rule.h"
 #include "advisor_rules/cross_stream_stall_rule.h"
@@ -195,6 +196,11 @@ std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_c
   evaluate_host_stall_rule(advisor_context, findings);
   evaluate_async_pipelining_rule(advisor_context, findings);
   evaluate_command_buffer_fragmentation_rule(advisor_context, findings);
+  for (AdvisorFinding& finding : findings) {
+    if (finding.kernel_family.empty()) {
+      finding.kernel_family = derive_finding_kernel_family(finding, &advisor_context.gpu_timeline);
+    }
+  }
   deduplicate_and_sort_findings(findings);
   return findings;
 }

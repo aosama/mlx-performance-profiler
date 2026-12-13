@@ -398,7 +398,7 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
                                    is_stage_timed ? no_unit_timing : unit_to_gpu_idle_before,
                                    mixed_overlap)},
       {"operation_totals", build_operation_totals_record(operation_totals)},
-      {"advisor", build_plan_advisor_record(advisor_findings)},
+      {"advisor", build_plan_advisor_record(advisor_findings, &gpu_timeline)},
       {"stages", build_stage_records(variant_measurement,
                                      is_stage_timed ? unit_to_gpu_idle_before : no_unit_timing)}});
 }

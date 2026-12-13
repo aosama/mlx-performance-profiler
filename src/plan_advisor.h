@@ -34,6 +34,8 @@ std::string_view advisor_severity_name(AdvisorSeverity severity);
 struct AdvisorFinding {
   std::string rule_id;
   std::string category;
+  // Op or kernel family this finding applies to, used to group repeated findings (#96).
+  std::string kernel_family;
   AdvisorSeverity severity = AdvisorSeverity::info;
   std::string title;
   std::string summary;

@@ -60,19 +60,25 @@ std::string describe_node_labels(const GpuTimeline& gpu_timeline,
   return labels_stream.str();
 }
 
-std::string render_savings_summary(const AdvisorFinding& finding) {
+std::string render_group_savings_summary(const GroupedAdvisorFinding& group) {
   std::ostringstream savings_stream;
   bool has_previous = false;
-  if (finding.estimated_savings_microseconds > 0.0) {
-    savings_stream << "~" << format_microseconds(finding.estimated_savings_microseconds)
+  if (group.total_estimated_savings_microseconds > 0.0) {
+    savings_stream << "~" << format_microseconds(group.total_estimated_savings_microseconds)
                    << " est. time";
+    if (group.occurrence_count > 1 &&
+        group.representative.estimated_savings_microseconds > 0.0) {
+      savings_stream << " (worst: ~"
+                     << format_microseconds(group.representative.estimated_savings_microseconds)
+                     << ")";
+    }
     has_previous = true;
   }
-  if (finding.estimated_savings_bytes > 0) {
+  if (group.total_estimated_savings_bytes > 0) {
     if (has_previous) {
       savings_stream << " · ";
     }
-    savings_stream << format_bytes(static_cast<std::size_t>(finding.estimated_savings_bytes))
+    savings_stream << format_bytes(static_cast<std::size_t>(group.total_estimated_savings_bytes))
                    << " est. traffic";
   }
   return savings_stream.str();
@@ -93,10 +99,12 @@ std::string render_evidence_details(const std::map<std::string, std::string>& ev
   return details_html.str();
 }
 
-std::string render_finding_card(const GpuTimeline& gpu_timeline, const AdvisorFinding& finding) {
+std::string render_finding_card(const GpuTimeline& gpu_timeline,
+                                const GroupedAdvisorFinding& group) {
+  const AdvisorFinding& finding = group.representative;
   std::ostringstream card_html;
   const char* severity_class = severity_css_class(finding.severity);
-  const std::string savings_text = render_savings_summary(finding);
+  const std::string savings_text = render_group_savings_summary(group);
   card_html << "<article class=\"advisor-card " << severity_class << "\">"
             << "<div class=\"advisor-card-header\">"
             << "<span class=\"advisor-badge " << severity_class << "\">"
@@ -104,6 +112,10 @@ std::string render_finding_card(const GpuTimeline& gpu_timeline, const AdvisorFi
             << "<span class=\"advisor-category\">" << escape_html_text(finding.category)
             << "</span>"
             << "<code class=\"advisor-rule\">" << escape_html_text(finding.rule_id) << "</code>";
+  if (group.occurrence_count > 1) {
+    card_html << "<span class=\"advisor-group-count\">×" << group.occurrence_count
+              << " (" << escape_html_text(group.kernel_family) << ")</span>";
+  }
   if (!savings_text.empty()) {
     card_html << "<span class=\"advisor-savings\">" << escape_html_text(savings_text) << "</span>";
   }
@@ -111,13 +123,13 @@ std::string render_finding_card(const GpuTimeline& gpu_timeline, const AdvisorFi
             << "<p class=\"advisor-summary\">" << escape_html_text(finding.summary) << "</p>"
             << "<p class=\"advisor-recommendation\"><b>Recommendation:</b> "
             << escape_html_text(finding.recommendation) << "</p>";
-  if (!finding.node_positions.empty()) {
-    const std::string labels_text = describe_node_labels(gpu_timeline, finding.node_positions);
+  if (!group.all_node_positions.empty()) {
+    const std::string labels_text = describe_node_labels(gpu_timeline, group.all_node_positions);
     card_html << "<div class=\"advisor-actions\">"
               << "<button type=\"button\" class=\"advisor-node-link\" data-advisor-nodes=\""
-              << join_positions_csv(finding.node_positions) << "\">Highlight "
-              << finding.node_positions.size()
-              << (finding.node_positions.size() == 1 ? " node" : " nodes") << " in graph ("
+              << join_positions_csv(group.all_node_positions) << "\">Highlight "
+              << group.all_node_positions.size()
+              << (group.all_node_positions.size() == 1 ? " node" : " nodes") << " in graph ("
               << escape_html_text(labels_text) << ")</button></div>";
   }
   card_html << render_evidence_details(finding.evidence) << "</article>";
@@ -127,22 +139,42 @@ std::string render_finding_card(const GpuTimeline& gpu_timeline, const AdvisorFi
 } // namespace
 
 std::string render_advisor_findings_section(const GpuTimeline& gpu_timeline,
-                                            const std::vector<AdvisorFinding>& findings) {
+                                            const std::vector<AdvisorFinding>& findings,
+                                            std::size_t max_visible_groups) {
   std::ostringstream section_html;
   section_html << "<section id=\"plan-advisor\"><h2>Plan Advisor</h2>"
                << "<p class=\"note\">Deterministic cost-based rules over the executed MLX graph,"
-               << " ranked by estimated GPU time and memory traffic savings. Click any finding's"
-               << " node button to highlight those operations in the execution graph below.</p>";
+               << " grouped by rule and kernel family and ranked by estimated GPU time and memory"
+               << " traffic savings. Click any finding's node button to highlight those operations"
+               << " in the execution graph below.</p>";
   if (findings.empty()) {
     section_html << "<p class=\"note advisor-empty\">No high-impact execution plan inefficiencies"
                  << " were flagged for this run.</p></section>";
     return section_html.str();
   }
+  const std::vector<GroupedAdvisorFinding> grouped_findings =
+      group_and_rank_advisor_findings(findings, &gpu_timeline);
+  const std::size_t visible_count = max_visible_groups == 0
+      ? grouped_findings.size()
+      : std::min(grouped_findings.size(), max_visible_groups);
   section_html << "<div class=\"advisor-findings\">";
-  for (const AdvisorFinding& finding : findings) {
-    section_html << render_finding_card(gpu_timeline, finding);
+  for (std::size_t group_index = 0; group_index < visible_count; ++group_index) {
+    section_html << render_finding_card(gpu_timeline, grouped_findings[group_index]);
   }
-  section_html << "</div></section>";
+  section_html << "</div>";
+  if (grouped_findings.size() > visible_count) {
+    const std::size_t remaining_groups = grouped_findings.size() - visible_count;
+    section_html << "<details class=\"advisor-overflow\"><summary>…and " << remaining_groups
+                 << " more grouped " << (remaining_groups == 1 ? "finding" : "findings")
+                 << " (" << findings.size() << " total findings)</summary>"
+                 << "<div class=\"advisor-findings\">";
+    for (std::size_t group_index = visible_count; group_index < grouped_findings.size();
+         ++group_index) {
+      section_html << render_finding_card(gpu_timeline, grouped_findings[group_index]);
+    }
+    section_html << "</div></details>";
+  }
+  section_html << "</section>";
   return section_html.str();
 }
 
