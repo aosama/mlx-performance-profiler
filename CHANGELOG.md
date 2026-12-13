@@ -3,6 +3,64 @@
 Versions follow [`VERSIONING.md`](VERSIONING.md). Each release lists the
 MLX releases it was built and tested against.
 
+## 0.9.0 (2026-12-13)
+
+Tested MLX releases: 0.32.4, 0.32.5 (verified on 0.32.5, Metal, macOS; CUDA on
+Linux).
+
+A minor release under `VERSIONING.md`: adds 5 C API functions and 3 structs,
+appends `compact_report` to the size-versioned profile and compare option
+structs, and extends `schema_version` 2 JSON additively with `logical_plan`,
+grouped Plan Advisor fields, and `blocking_wait_breakdown`. Consumers pinning
+`0.8` move to `find_package(mlx_perf 0.9)`.
+
+### Added
+- **SQL `EXPLAIN ANALYZE` logical execution plan (#88, #112, #114).** Lifts
+  captured MLX DAGs into a relational operator tree (`ProjectionScan`,
+  `SequenceWindowJoin`, `RowMap`, `RowFilter`, `StreamingReduction`,
+  `CrossAxisJoin`, and `View`) with workload phase classification, row flow
+  (`rows_in`/`rows_out`), GPU time, bytes moved, and inline Plan Advisor
+  badges, exported in JSON (`logical_plan`) and rendered as an interactive HTML
+  panel.
+- **Grouped Plan Advisor findings and C API (#96, #103, #106, #107, #114).**
+  Groups repeated findings by rule and normalized kernel family across layers,
+  ranks families by combined estimated savings, and exposes results from C via
+  `mlx_perf_last_advisor_summary` and `mlx_perf_last_advisor_finding`.
+- **Compact single-file HTML reports at large-model scale (#100, #111).**
+  Compresses and lazily decodes the interactive graph payload inside the
+  self-contained HTML report (shrinking a 4,000-node synthetic MoE decode
+  report 6.8× from 7.45 MiB to 1.10 MiB) and adds `compact_report` to
+  `mlx_perf_profile_options` and `mlx_perf_compare_options` (0.97 MiB) while
+  keeping full detail in JSON.
+- **Procedure Metal pipeline resolution and blocking-wait attribution (#102,
+  #108).** Resolves Metal pipeline names in `compare_procedures` and records
+  `blocking_wait_breakdown` attributing host blocking waits to their preceding
+  GPU kernels.
+- **Out-of-process Python profiling and exported-function CLI (#97, #113).**
+  Adds `mlx_perf_profile_exported_function_to_report`,
+  `mlx_perf_compare_exported_functions_to_report`, the `mlx_perf_profile_fn`
+  CLI, and the optional `python/mlx_perf` package (`profile_function`,
+  `compare_functions`, `profile_exported_file`, `compare_exported_files`) so
+  Python callers profile without loading a second `libmlx`.
+- **MLX prefix setup diagnostics (#98, #110).** Adds `mlx_perf_doctor` CLI and
+  `mlx_perf_doctor` C API to inspect local MLX prefixes against
+  `MLX_PERF_TESTED_MLX_VERSIONS` and print concrete configure commands.
+- **Whole-generation prefill + decode profiling in `qwen35_profile` (#95,
+  #109).** Profiles end-to-end prefill plus multi-step decode loops in one
+  session.
+
+### Fixed
+- **Exclude predecessor queue wait from `tiny_kernel_fusion_chain` savings
+  (#101, #105).** Prevents overstating fusion savings when a chain waits on an
+  unrelated predecessor on the same stream.
+- **Suppress sub-second progress lines in `ProgressReporter` (#99, #104).**
+  Keeps fast profiles and tests quiet unless a run actually lasts multiple
+  seconds.
+- **Normalize custom Metal kernel names in Advisor grouping and `EXPLAIN`
+  logical plans (#114).** Strips parameter-shape suffixes (such as `_r1_b8_...`
+  and dtype/tile tags) so sibling layers group cleanly and preserves 4D
+  head-transpose rows in `EXPLAIN ANALYZE`.
+
 ## 0.8.0 (2026-12-08)
 
 Tested MLX releases: 0.32.4, 0.32.5 (Metal, macOS; CUDA on Linux with

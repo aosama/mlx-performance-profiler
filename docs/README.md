@@ -2,7 +2,7 @@
 
 mlx-performance-profiler measures what Apple [MLX](https://github.com/ml-explore/mlx) actually did when it evaluated your computation: every operation, which GPU stream it ran on, and how each microsecond split between **computing** and **waiting** (on the host, on earlier work on the same stream, or on another stream's data). It writes a self-contained HTML report with an interactive execution graph, and the same numbers as JSON. Given two implementations of one job, it says which is faster and whether the difference beats run-to-run noise.
 
-It is a C++ library with a C API, used from C, C++ and Rust (through [mlx-bridge](https://github.com/aosama/mlx-bridge)), on macOS with Apple silicon and MLX's Metal backend. It observes MLX; it never changes what MLX computes.
+It is a C++ library with a C API, used from C, C++, Rust (through [mlx-bridge](https://github.com/aosama/mlx-bridge)), and Python (out of process through `mlx_perf_profile_fn`), on macOS with Apple silicon and MLX's Metal backend (and Linux with MLX's CUDA backend). It observes MLX; it never changes what MLX computes.
 
 Every C program and CMake project on these pages is a file in [`examples/`](examples/) that the test suite builds and runs, and every measurement file it writes is validated against the JSON Schemas in [`schema/`](schema/). A test also fails if a page's copy of an example drifts from the file.
 
@@ -22,6 +22,7 @@ Every C program and CMake project on these pages is a file in [`examples/`](exam
 | Know whether a kernel is held back by moving its data or by its arithmetic | [Reading the report: data and arithmetic](reading-the-report.md#data-movement-or-arithmetic-what-held-a-kernel-back) |
 | Add it to your CMake project, or install it | [Building and linking](building-and-linking.md) |
 | Use it from Rust | [Using it from Rust](using-from-rust.md) |
+| Use it from Python (out of process via `.mlxfn`) | [Using it from Python](using-from-python.md) |
 | Fix an error message or a surprising number | [Troubleshooting](troubleshooting.md) |
 | Look up an exact signature or struct field | [C API reference](reference/c-api.md) |
 
@@ -35,4 +36,4 @@ Every C program and CMake project on these pages is a file in [`examples/`](exam
 
 ## Versions
 
-These pages describe the current release, 0.8.0 (MLX 0.32.4 and 0.32.5, Metal on macOS and CUDA on Linux). 0.4.0 to 0.6.0 added to the C API (procedure comparisons, `mlx_perf_install_launch_recorder`, the wired memory reading and probe, and memory comparisons) without changing any existing function; 0.6.0 grew `mlx_perf_procedure_comparison_summary`, so code that allocates it must be rebuilt. 0.7.0 moved JSON files to `schema_version` 2 (`kernel_function_name` and data-and-arithmetic fields). 0.8.0 adds the cost-based Plan Advisor, first-principles advisor foundations (statistics completeness, measured cost grounding, physical residency constraints, mid-build GPU-busy decomposition, and cross-stream stall attribution), RoundProfiler, profile diffing, multi-row scaling audits, speculative plan simulation, and crossover / variant sweeps. What changed in each release is in the [changelog](../CHANGELOG.md) and the [release notes](https://github.com/aosama/mlx-performance-profiler/releases).
+These pages describe the current release, 0.9.0 (MLX 0.32.4 and 0.32.5, Metal on macOS and CUDA on Linux). 0.4.0 to 0.6.0 added to the C API (procedure comparisons, `mlx_perf_install_launch_recorder`, the wired memory reading and probe, and memory comparisons) without changing any existing function; 0.6.0 grew `mlx_perf_procedure_comparison_summary`, so code that allocates it must be rebuilt. 0.7.0 moved JSON files to `schema_version` 2 (`kernel_function_name` and data-and-arithmetic fields). 0.8.0 added the cost-based Plan Advisor, RoundProfiler, profile diffing, scaling audits, speculative plan simulation, and crossover / variant sweeps. 0.9.0 adds grouped Plan Advisor findings and C API access (`mlx_perf_last_advisor_summary`, `mlx_perf_last_advisor_finding`), SQL `EXPLAIN ANALYZE` logical plans, compact single-file HTML reports, procedure Metal pipeline name resolution and blocking-wait attribution, `mlx_perf_doctor`, and out-of-process Python profiling (`mlx_perf_profile_fn` and `python/mlx_perf`). What changed in each release is in the [changelog](../CHANGELOG.md) and the [release notes](https://github.com/aosama/mlx-performance-profiler/releases).

@@ -16,7 +16,7 @@ MLX is lazy: you describe a graph, and MLX decides what runs, on which stream, a
 - ⏱️ **GPU time measured, not guessed.** Compute comes from Metal's own command-buffer timestamps (`GPUStartTime` / `GPUEndTime`), for every node or stage.
 - ⚖️ **A verdict, not vibes.** Hand it two versions of a job, say a stock MLX primitive and your custom Metal kernel, and it says which is faster, by how much, and whether that beats run-to-run noise. Identical variants are called different under 4% of the time, and that guarantee is tested, not assumed.
 - 🧠 **Real models, proven correct first.** Ships a Qwen3.5 decode step rebuilt from MLX's own kernels, which refuses to profile until it greedily decodes " Paris" after "The capital of France is".
-- 📦 **One file, nothing to install to read it.** Each report is a single HTML file that opens offline in any browser. Every number is also written as JSON for scripts, CI and agents, and the whole thing is reachable from C, C++ and Rust through a small C API.
+- 📦 **One file, nothing to install to read it.** Each report is a single HTML file that opens offline in any browser. Every number is also written as JSON for scripts, CI and agents, and the whole thing is reachable from C, C++, Rust (through a small C API), and Python (out of process through `mlx_perf_profile_fn`).
 
 ![The verdict panel: compiled is 5.8% faster than eager on a Qwen3.5 decode step, faster in 12 of 12 rounds, with the interval for the per-round difference.](docs/images/verdict.png)
 
@@ -64,7 +64,7 @@ and off when another project includes it:
 
 | Option | Builds |
 |---|---|
-| `MLX_PERF_BUILD_TOOLS` | `hello_world`, `mlx_perf_server`, `qwen35_profile` |
+| `MLX_PERF_BUILD_TOOLS` | `hello_world`, `mlx_perf_server`, `qwen35_profile`, `mlx_perf_diff`, `mlx_perf_doctor`, `mlx_perf_profile_fn` |
 | `MLX_PERF_BUILD_TESTS` | the test suite |
 | `MLX_PERF_INSTALL` | install rules and the `mlx_perf` package (needed by the packaging tests) |
 
@@ -94,7 +94,7 @@ cmake --install build --prefix /path/to/install
 
 ```cmake
 # In the consumer: cmake -DMLX_PREFIX=... -DCMAKE_PREFIX_PATH=/path/to/install
-find_package(mlx_perf 0.7 REQUIRED)
+find_package(mlx_perf 0.9 REQUIRED)
 target_link_libraries(my_test PRIVATE mlx_perf::mlx_perf)
 ```
 
@@ -109,7 +109,7 @@ report itself not found instead of stopping your configure.
 include(FetchContent)
 FetchContent_Declare(mlx_perf
   GIT_REPOSITORY https://github.com/aosama/mlx-performance-profiler.git
-  GIT_TAG v0.8.0)
+  GIT_TAG v0.9.0)
 FetchContent_MakeAvailable(mlx_perf)   # with -DMLX_PREFIX=... on your command line
 target_link_libraries(my_test PRIVATE mlx_perf::mlx_perf)
 ```

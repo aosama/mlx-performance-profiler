@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(mlx_performance_profiler VERSION 0.8.0 LANGUAGES C CXX)
+project(mlx_performance_profiler VERSION 0.9.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,7 +15,8 @@ endif()
 # consumer pulling this in with FetchContent or add_subdirectory builds the
 # library alone, in seconds.
 option(MLX_PERF_BUILD_TOOLS
-       "Build hello_world, mlx_perf_server and qwen35_profile" ${PROJECT_IS_TOP_LEVEL})
+       "Build hello_world, mlx_perf_server, qwen35_profile, mlx_perf_diff, mlx_perf_doctor, and mlx_perf_profile_fn"
+       ${PROJECT_IS_TOP_LEVEL})
 option(MLX_PERF_BUILD_TESTS "Build the test suite" ${PROJECT_IS_TOP_LEVEL})
 option(MLX_PERF_INSTALL "Generate install rules and the mlx_perf package" ${PROJECT_IS_TOP_LEVEL})
 

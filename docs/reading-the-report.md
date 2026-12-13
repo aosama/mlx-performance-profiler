@@ -20,11 +20,15 @@ A node's **classification** is its largest slice other than result: `compute`, `
 ## The report, top to bottom
 
 1. **Job summary.** Cards for job duration (the honest end-to-end number, uninstrumented), GPU execution, cross-stream stall, instrumented duration, sum of stages (every node run alone) and peak memory. Under them, **where node time went** is one bar of the six slices summed over all nodes.
-2. **Timeline.** One lane for the host thread that issues nodes, and one lane per MLX stream. On a stream lane, red is stalled, amber is GPU scheduling, green is GPU compute, and blank means nothing was runnable on that stream. An arrow runs from a producer's GPU end to where its consumer on another stream stopped waiting. Under it, a table per stream gives wall, busy, stalled and utilization.
-3. **Tasks.** One sortable row per node: every slice, the wall, the node run alone ("Serial"), its class and a stacked bar.
-4. **Data and arithmetic.** This machine's reading and arithmetic ceilings, and for every node (or stage) whether moving its data or doing its arithmetic held it back (below).
-5. **Execution graph.** Every operation MLX executed, interactive (below).
-6. **How these numbers were measured.** The passes, and what each number does and does not include.
+2. **Plan Advisor.** Deterministic, cost-grounded optimization findings ranked by estimated GPU time and memory savings. Repeated hotspots from the same rule and normalized kernel family (for example across 24 or 40 decoder layers) are grouped into one family card with combined savings and expandable occurrences.
+3. **Execution Plan (`EXPLAIN ANALYZE`).** A relational operator tree that lifts raw MLX primitives into high-level operators (`ProjectionScan`, `SequenceWindowJoin`, `RowMap`, `RowFilter`, `StreamingReduction`, `CrossAxisJoin`, and `View`) with workload phase classification, row flow (`rows_in → rows_out`), GPU time, bytes moved, inline Plan Advisor badges, and a toggle between Relational/SQL and MLX Primitives.
+4. **Operation totals.** Aggregate GPU time and launch counts grouped by primitive/operator.
+5. **Timeline.** One lane for the host thread that issues nodes, and one lane per MLX stream. On a stream lane, red is stalled, amber is GPU scheduling, green is GPU compute, and blank means nothing was runnable on that stream. An arrow runs from a producer's GPU end to where its consumer on another stream stopped waiting. Under it, a table per stream gives wall, busy, stalled and utilization.
+6. **Wired memory.** System wired total, MLX active + cache, and wired outside MLX across the serial pass (below).
+7. **Tasks.** One sortable row per node: every slice, the wall, the node run alone ("Serial"), its class and a stacked bar.
+8. **Data and arithmetic.** This machine's reading and arithmetic ceilings, and for every node (or stage) whether moving its data or doing its arithmetic held it back (below).
+9. **Execution graph.** Every operation MLX executed, interactive (below). The graph payload is compressed in the single-file HTML and decoded lazily in the browser so large-model reports stay fast to open offline; set `compact_report = 1` (or `--compact`) to trim per-node hover payloads further while keeping full detail in the `.json` file.
+10. **How these numbers were measured.** The passes, and what each number does and does not include.
 
 ## Use the execution graph
 
