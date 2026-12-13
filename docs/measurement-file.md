@@ -197,7 +197,7 @@ Executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)
 
 ## `advisor`
 
-Deterministic cost-based Plan Advisor output (`finding_count`, `findings[]`), ranked descending by `estimated_savings_us` then `estimated_savings_bytes`. Each finding carries `rule_id`, `category`, `severity` (`"info"`, `"warning"`, or `"high_impact"`), `title`, `summary`, `recommendation`, `node_positions` (into `nodes[]`), `estimated_savings_us`, `estimated_savings_bytes`, and a string-valued `evidence` map.
+Deterministic cost-based Plan Advisor output (`finding_count`, `grouped_finding_count`, `findings[]`), ranked descending by `estimated_savings_us` then `estimated_savings_bytes`. Every raw finding stays in `findings[]` and carries `rule_id`, `category`, `kernel_family`, `grouped` (`true` when multiple findings share `(rule_id, kernel_family)`), `group_size`, `severity` (`"info"`, `"warning"`, or `"high_impact"`), `title`, `summary`, `recommendation`, `node_positions` (into `nodes[]`), `estimated_savings_us`, `estimated_savings_bytes`, and a string-valued `evidence` map. The HTML report collapses findings sharing `(rule_id, kernel_family)` into ranked groups (showing the top 10 plus a collapsible summary of the rest).
 
 ## `streams[]`
 

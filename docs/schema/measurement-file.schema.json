@@ -1497,12 +1497,18 @@
       "description": "Deterministic cost-based Plan Advisor findings over the executed graph, ranked descending by estimated GPU time and memory traffic savings (#75).",
       "required": [
         "finding_count",
-        "findings"
+        "findings",
+        "grouped_finding_count"
       ],
       "properties": {
         "finding_count": {
           "type": "integer",
           "minimum": 0
+        },
+        "grouped_finding_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of distinct (rule_id, kernel_family) groups shown collapsed in the HTML report (#96)."
         },
         "findings": {
           "type": "array",
@@ -1513,6 +1519,9 @@
               "estimated_savings_bytes",
               "estimated_savings_us",
               "evidence",
+              "group_size",
+              "grouped",
+              "kernel_family",
               "node_positions",
               "recommendation",
               "rule_id",
@@ -1526,6 +1535,19 @@
               },
               "category": {
                 "type": "string"
+              },
+              "kernel_family": {
+                "type": "string",
+                "description": "Op or kernel family used to collapse repeated findings of the same rule (#96)."
+              },
+              "grouped": {
+                "type": "boolean",
+                "description": "True when two or more findings share this (rule_id, kernel_family) group and collapse into one representative card in the HTML report (#96)."
+              },
+              "group_size": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Total number of raw findings in this finding's (rule_id, kernel_family) group (#96)."
               },
               "severity": {
                 "type": "string",

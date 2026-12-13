@@ -114,6 +114,7 @@ add_library(mlx_perf STATIC
     src/timed_unit_work.cpp
     src/operation_totals.cpp
     src/advisor_foundations.cpp
+    src/advisor_grouping.cpp
     src/plan_advisor.cpp
     src/plan_advisor_record.cpp
     src/advisor_rules/projection_pushdown_rule.cpp
