@@ -135,6 +135,15 @@ mlx_perf_add_test(measurement_file_test)
 mlx_perf_add_test(mlx_perf_c_api_test)
 mlx_perf_add_test(mlx_perf_c_api_advisor_test)
 mlx_perf_add_test(mlx_perf_c_api_procedures_test)
+mlx_perf_add_test(exported_function_job_test)
+
+# Optional Python wrapper unit tests (no `mlx` Python wheel required).
+find_program(MLX_PERF_PYTHON_EXECUTABLE python3)
+if(MLX_PERF_PYTHON_EXECUTABLE)
+  add_test(NAME python_bindings_test
+           COMMAND "${MLX_PERF_PYTHON_EXECUTABLE}" -m unittest discover
+                   -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p "test_*.py")
+endif()
 mlx_perf_add_test(qwen35_decode_step_test mlx_perf_qwen35)
 mlx_perf_add_test(qwen35_generation_job_test mlx_perf_qwen35)
 mlx_perf_add_test(gpu_timeline_test)

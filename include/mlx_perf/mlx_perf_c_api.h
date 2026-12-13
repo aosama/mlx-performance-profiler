@@ -688,6 +688,38 @@ int mlx_perf_sweep_kernel_variants_to_report(
     const char* report_file_base,
     mlx_perf_kernel_variant_sweep_summary* summary_out);
 
+/* Imports an MLX exported function (`.mlxfn`) with optional materialized
+ * inputs from a safetensors file (`arg_0`, `arg_1`, ..., `kw_<name>`),
+ * profiles it, and writes `<output_directory>/<report_file_base>.{html,json}`
+ * (#97). `inputs_safetensors_path` and `summary` may be NULL. */
+int mlx_perf_profile_exported_function_to_report(
+    const char* mlxfn_path,
+    const char* inputs_safetensors_path,
+    const char* variant_name,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int compact_report,
+    mlx_perf_job_summary* summary);
+
+/* Imports two MLX exported functions (`.mlxfn`) with optional materialized
+ * safetensors inputs, compares them in interleaved paired rounds, and writes
+ * the full comparison report bundle into `output_directory` (#97). Input paths
+ * and `summary` may be NULL. */
+int mlx_perf_compare_exported_functions_to_report(
+    const char* baseline_name,
+    const char* baseline_mlxfn_path,
+    const char* baseline_inputs_safetensors_path,
+    const char* candidate_name,
+    const char* candidate_mlxfn_path,
+    const char* candidate_inputs_safetensors_path,
+    const char* report_title,
+    const char* output_directory,
+    const char* report_file_base,
+    int allow_different_outputs,
+    int compact_report,
+    mlx_perf_comparison_summary* summary);
+
 #ifdef __cplusplus
 }
 #endif
