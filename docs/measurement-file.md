@@ -199,6 +199,10 @@ Executed nodes aggregated by `(op_name, kernel_name, output_shape, output_dtype)
 
 Deterministic cost-based Plan Advisor output (`finding_count`, `grouped_finding_count`, `findings[]`), ranked descending by `estimated_savings_us` then `estimated_savings_bytes`. Every raw finding stays in `findings[]` and carries `rule_id`, `category`, `kernel_family`, `grouped` (`true` when multiple findings share `(rule_id, kernel_family)`), `group_size`, `severity` (`"info"`, `"warning"`, or `"high_impact"`), `title`, `summary`, `recommendation`, `node_positions` (into `nodes[]`), `estimated_savings_us`, `estimated_savings_bytes`, and a string-valued `evidence` map. The HTML report collapses findings sharing `(rule_id, kernel_family)` into ranked groups (showing the top 10 plus a collapsible summary of the rest).
 
+## `logical_plan`
+
+Relational / SQL `EXPLAIN ANALYZE` plan lifted deterministically from the executed MLX DAG (`workload_phase`: `"batch_prefill"`, `"single_row_decode"`, `"mixed"`, or `"generic"`, `workload_summary`, `physical_node_count`, `logical_node_count`, concise indented `explain_text`, and `nodes[]`). Each logical node carries `logical_id`, `parent_logical_id` (`null` at a root), `depth`, `kind` (`"row_map"`, `"parallel_projection_scan"`, `"sequence_window_join"`, `"row_filter"`, `"streaming_reduction"`, `"cross_axis_join"`, or `"view"`), `relational_label`, `relational_description`, `primitive_summary`, backing `node_positions`, inferred row cardinality (`rows_in`, `rows_out`), summed `gpu_time_us`, `bytes_moved`, and linked `advisor_annotations[]` (`rule_id`, `severity`, `title`).
+
 ## `streams[]`
 
 `stream_index`, `is_gpu`, `node_count` (nodes on the stream, whichever unit

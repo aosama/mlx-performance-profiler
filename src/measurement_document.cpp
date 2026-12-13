@@ -1,6 +1,8 @@
 #include "measurement_document.h"
 
 #include "gpu_backend_vocabulary.h"
+#include "logical_plan.h"
+#include "logical_plan_record.h"
 #include "mixed_stream_overlap.h"
 #include "mlx_perf/mlx_perf_version.h"
 #include "operation_totals.h"
@@ -382,6 +384,7 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
       variant_measurement.job_totals, variant_measurement.machine_ceilings, operation_totals,
       variant_measurement.graph_build_passes, variant_measurement.unsplit_submission_record);
   const std::vector<AdvisorFinding> advisor_findings = run_plan_advisor(advisor_context);
+  const LogicalPlan logical_plan = lift_logical_plan(advisor_context, advisor_findings);
   const std::vector<JsonValue> no_unit_timing;
   return JsonValue(Object{
       {"schema_version", json_number(MEASUREMENT_SCHEMA_VERSION)},
@@ -399,6 +402,7 @@ JsonValue build_measurement_document(const VariantMeasurement& variant_measureme
                                    mixed_overlap)},
       {"operation_totals", build_operation_totals_record(operation_totals)},
       {"advisor", build_plan_advisor_record(advisor_findings, &gpu_timeline)},
+      {"logical_plan", build_logical_plan_record(logical_plan)},
       {"stages", build_stage_records(variant_measurement,
                                      is_stage_timed ? unit_to_gpu_idle_before : no_unit_timing)}});
 }
