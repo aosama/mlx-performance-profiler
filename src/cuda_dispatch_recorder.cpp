@@ -230,6 +230,15 @@ bool install_dispatch_recorder() {
   return is_installed;
 }
 
+std::string latest_recorded_dispatch_kernel_name() {
+  const ActiveRecording active_recording;
+  if (active_recording.recording_state() == nullptr ||
+      active_recording.recording_state()->recorded_dispatches.empty()) {
+    return std::string();
+  }
+  return active_recording.recording_state()->recorded_dispatches.back().kernel_function_name;
+}
+
 DispatchRecordingScope::DispatchRecordingScope(RecordingReach recording_reach)
     : recording_state_(std::make_unique<RecordingState>()), recording_reach_(recording_reach) {
   enclosing_recording_state_ = DispatchSlots::swap_open_recording(recording_reach_, recording_state_.get());

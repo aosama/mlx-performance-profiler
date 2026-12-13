@@ -86,7 +86,18 @@ void should_call_the_batched_loop_faster_and_show_the_hand_offs_that_cost_the_ot
   const std::string comparison_page = read_file("acceptance_procedure_handoffs.html");
   EXPECT_TRUE(comparison_page.find("eval_once is") != std::string::npos);
   EXPECT_TRUE(comparison_page.find("id=\"handoffs\"") != std::string::npos);
+  EXPECT_TRUE(comparison_page.find("Blocking wait breakdown (observed run)") != std::string::npos);
   EXPECT_TRUE(comparison_page.find("id=\"launches\"") != std::string::npos);
+
+  // Verify #102 blocking-wait breakdown and resolved built-in Metal kernel names.
+  const mlx_perf::JsonValue& baseline_wait_breakdown =
+      record.at("baseline").at("blocking_wait_breakdown");
+  EXPECT_TRUE(baseline_wait_breakdown.at("total_wait_count").as_number() >= LOOP_STEP_COUNT);
+  EXPECT_TRUE(!baseline_wait_breakdown.at("by_category").as_array().empty());
+  EXPECT_TRUE(!baseline_wait_breakdown.at("top_preceding_kernels").as_array().empty());
+  for (const mlx_perf::JsonValue& launch_entry : record.at("baseline").at("kernel_launches").as_array()) {
+    EXPECT_TRUE(launch_entry.at("kernel_function_name").as_string() != "(unnamed pipeline)");
+  }
 }
 
 } // namespace

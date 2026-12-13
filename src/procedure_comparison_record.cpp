@@ -1,5 +1,6 @@
 #include "procedure_comparison_record.h"
 
+#include "blocking_wait_summary.h"
 #include "comparison_record.h"
 #include "run_memory_record.h"
 #include "kernel_launch_summary.h"
@@ -37,6 +38,33 @@ JsonValue launch_summary_record(const KernelLaunchSummary& function_summary) {
        is_coverage_known ? JsonValue(function_summary.has_launch_unable_to_fill_gpu) : JsonValue()}});
 }
 
+JsonValue blocking_wait_breakdown_record(const std::vector<BlockingWaitEvent>& wait_events) {
+  const BlockingWaitBreakdown breakdown = summarize_blocking_waits(wait_events);
+  Array category_records;
+  for (const BlockingWaitCategorySummary& category_summary : breakdown.by_category) {
+    category_records.push_back(JsonValue(Object{
+        {"category", json_text(std::string(blocking_wait_category_name(category_summary.category)))},
+        {"wait_count", json_number(category_summary.wait_count)},
+        {"total_wait_us", json_number(category_summary.total_wait_microseconds)},
+        {"max_wait_us", json_number(category_summary.max_wait_microseconds)}}));
+  }
+  Array kernel_records;
+  for (const BlockingWaitKernelAttribution& kernel_attribution : breakdown.top_preceding_kernels) {
+    kernel_records.push_back(JsonValue(Object{
+        {"kernel_function_name", json_text(kernel_attribution.kernel_function_name)},
+        {"wait_count", json_number(kernel_attribution.wait_count)},
+        {"total_wait_us", json_number(kernel_attribution.total_wait_microseconds)}}));
+  }
+  return JsonValue(Object{
+      {"total_wait_count", json_number(breakdown.total_wait_count)},
+      {"total_wait_us", json_number(breakdown.total_wait_microseconds)},
+      {"zero_submission_wait_count", json_number(breakdown.zero_submission_wait_count)},
+      {"single_submission_wait_count", json_number(breakdown.single_submission_wait_count)},
+      {"batched_submission_wait_count", json_number(breakdown.batched_submission_wait_count)},
+      {"by_category", JsonValue(std::move(category_records))},
+      {"top_preceding_kernels", JsonValue(std::move(kernel_records))}});
+}
+
 JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, int gpu_core_count) {
   Array round_records;
   for (const ProcedureRun& procedure_run : procedure_measurement.rounds) {
@@ -51,6 +79,8 @@ JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, in
       {"procedure_name", json_text(procedure_measurement.procedure_name)},
       {"rounds", JsonValue(std::move(round_records))},
       {"observed_run", run_record(procedure_measurement.observed_run)},
+      {"blocking_wait_breakdown",
+       blocking_wait_breakdown_record(procedure_measurement.observed_blocking_waits)},
       {"kernel_launch_count", json_number(static_cast<double>(procedure_measurement.observed_launches.size()))},
       {"kernel_launches", JsonValue(std::move(launch_records))},
       {"rounds_crossing_wire_limit", json_number(count_rounds_crossing_wire_limit(procedure_measurement))},

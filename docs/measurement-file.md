@@ -274,7 +274,8 @@ Each procedure record:
 |---|---|
 | `procedure_name` | as passed |
 | `rounds[]` | one run per round, in round order (12) |
-| `observed_run` | the extra run that recorded the kernel launches; not judged |
+| `observed_run` | the extra run that recorded the kernel launches and blocking-wait attribution; not judged |
+| `blocking_wait_breakdown` | observed-run breakdown of blocking waits: `total_wait_count`, `total_wait_us`, submission-granularity counts (`zero_submission_wait_count`, `single_submission_wait_count`, `batched_submission_wait_count`), `by_category[]` (`eval_event_wait`, `stream_synchronize`), and `top_preceding_kernels[]` |
 | `kernel_launch_count` | launches in the observed run |
 | `rounds_crossing_wire_limit`, `rounds_with_compression` | of the 12 rounds, how many runs crossed the wire limit and how many saw the system compress memory (see each run's `memory`) |
 | `wired_memory` | the observed run's wired memory, the same record as [`job.wired_memory`](#jobwired_memory): sampled as it began, after every blocking wait on any thread, every millisecond, as its GPU work completed, and after it until macOS un-wired what it released (at most 3 s) |

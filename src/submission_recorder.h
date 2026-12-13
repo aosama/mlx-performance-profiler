@@ -27,6 +27,7 @@
 // submits and waits on the thread that evaluates), or on every thread, for
 // a procedure that evaluates on a worker thread (#44).
 
+#include "blocking_wait_summary.h"
 #include "evaluation_boundary_listener.h"
 #include "gpu_busy_time.h"
 #include "recording_slots.h"
@@ -70,6 +71,8 @@ struct SubmissionRecord {
   // and the host time spent waiting.
   int blocking_wait_count = 0;
   double blocking_wait_microseconds = 0.0;
+  // Populated only when set_record_wait_details(true) is active (observed runs).
+  std::vector<BlockingWaitEvent> blocking_wait_events;
 };
 
 // Records command buffer commits and blocking waits while alive: this
@@ -86,6 +89,10 @@ class SubmissionRecordingScope {
   // blocking wait this scope records, as it returns. It must outlive the
   // scope or be detached first.
   void set_evaluation_boundary_listener(EvaluationBoundaryListener* evaluation_boundary_listener);
+
+  // Enables per-wait category, submission-granularity, and preceding-kernel
+  // attribution (used on observed runs only, keeping judged rounds overhead-free, #102).
+  void set_record_wait_details(bool is_enabled);
 
   // Waits for every command buffer committed so far to complete (without
   // counting that wait as the procedure's), then returns what was recorded

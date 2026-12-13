@@ -1,5 +1,6 @@
 #include "report_procedure_page.h"
 
+#include "blocking_wait_summary.h"
 #include "gpu_backend_vocabulary.h"
 #include "kernel_launch_summary.h"
 #include "report_assets.h"
@@ -9,6 +10,7 @@
 #include "report_wired_memory_section.h"
 #include "text_format.h"
 
+#include <algorithm>
 #include <sstream>
 
 namespace mlx_perf {
@@ -67,6 +69,53 @@ std::string render_handoff_row(const ProcedureMeasurement& procedure_measurement
   return row_html.str();
 }
 
+std::string describe_wait_categories(const BlockingWaitBreakdown& breakdown) {
+  if (breakdown.by_category.empty()) {
+    return "none";
+  }
+  std::ostringstream categories_text;
+  for (std::size_t category_index = 0; category_index < breakdown.by_category.size();
+       ++category_index) {
+    if (category_index > 0) {
+      categories_text << ", ";
+    }
+    const BlockingWaitCategorySummary& category_summary = breakdown.by_category[category_index];
+    categories_text << blocking_wait_category_name(category_summary.category) << ": "
+                    << category_summary.wait_count << " ("
+                    << format_microseconds(category_summary.total_wait_microseconds) << ")";
+  }
+  return categories_text.str();
+}
+
+std::string describe_top_wait_kernels(const BlockingWaitBreakdown& breakdown) {
+  if (breakdown.top_preceding_kernels.empty()) {
+    return "—";
+  }
+  std::ostringstream kernels_text;
+  const std::size_t shown_count = std::min<std::size_t>(breakdown.top_preceding_kernels.size(), 3);
+  for (std::size_t kernel_index = 0; kernel_index < shown_count; ++kernel_index) {
+    if (kernel_index > 0) {
+      kernels_text << ", ";
+    }
+    const BlockingWaitKernelAttribution& kernel_entry =
+        breakdown.top_preceding_kernels[kernel_index];
+    kernels_text << kernel_entry.kernel_function_name << " ×" << kernel_entry.wait_count;
+  }
+  return kernels_text.str();
+}
+
+std::string render_wait_breakdown_row(const ProcedureMeasurement& procedure_measurement) {
+  const BlockingWaitBreakdown breakdown =
+      summarize_blocking_waits(procedure_measurement.observed_blocking_waits);
+  std::ostringstream row_html;
+  row_html << "<tr><td>" << escape_html_text(procedure_measurement.procedure_name) << "</td><td>"
+           << escape_html_text(describe_wait_categories(breakdown)) << "</td><td class=\"number\">"
+           << breakdown.zero_submission_wait_count << " / " << breakdown.single_submission_wait_count
+           << " / " << breakdown.batched_submission_wait_count << "</td><td><code>"
+           << escape_html_text(describe_top_wait_kernels(breakdown)) << "</code></td></tr>";
+  return row_html.str();
+}
+
 std::string render_handoffs(const PairedProcedureMeasurement& paired_measurement) {
   std::ostringstream section_html;
   section_html << "<section id=\"handoffs\"><h2>Hand-offs per run</h2><div class=\"table-wrap\"><table>"
@@ -77,8 +126,17 @@ std::string render_handoffs(const PairedProcedureMeasurement& paired_measurement
                << "</tbody></table></div><p class=\"note\">Medians over the rounds; kernel launches are from"
                << " one extra observed run of each. A blocking wait is an eval or synchronize that stopped the"
                << " host until the GPU finished; each one is a hand-off in which neither side can run ahead,"
-               << " so their number is often the finding. Command buffers are MLX's submissions to the GPU.</p>"
-               << "</section>";
+               << " so their number is often the finding. Command buffers are MLX's submissions to the GPU.</p>";
+  if (!paired_measurement.baseline.observed_blocking_waits.empty() ||
+      !paired_measurement.candidate.observed_blocking_waits.empty()) {
+    section_html << "<h3>Blocking wait breakdown (observed run)</h3><div class=\"table-wrap\"><table>"
+                 << "<thead><tr><th>Procedure</th><th>Wait categories</th>"
+                 << "<th>Granularity (0 / 1 / 2+ buffers)</th><th>Top preceding kernels</th></tr></thead><tbody>"
+                 << render_wait_breakdown_row(paired_measurement.baseline)
+                 << render_wait_breakdown_row(paired_measurement.candidate)
+                 << "</tbody></table></div>";
+  }
+  section_html << "</section>";
   return section_html.str();
 }
 

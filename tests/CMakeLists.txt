@@ -22,6 +22,7 @@ endfunction()
 # Unit and component: pure arithmetic, text and HTML, no GPU needed.
 mlx_perf_add_test(latency_breakdown_test)
 mlx_perf_add_test(dispatch_occupancy_test)
+mlx_perf_add_test(blocking_wait_summary_test)
 mlx_perf_add_test(gpu_busy_time_test)
 mlx_perf_add_test(kernel_launch_summary_test)
 mlx_perf_add_test(report_launch_comparison_section_test)

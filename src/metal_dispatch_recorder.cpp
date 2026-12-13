@@ -39,6 +39,7 @@ using DispatchImp = void (*)(id, SEL, MTL::Size, MTL::Size);
 using SetPipelineImp = void (*)(id, SEL, id);
 using SetThreadgroupMemoryImp = void (*)(id, SEL, NS::UInteger, NS::UInteger);
 using NewPipelineWithFunctionImp = id (*)(id, SEL, id, id*);
+using NewPipelineWithFunctionOptionsImp = id (*)(id, SEL, id, NS::UInteger, id*, id*);
 using NewPipelineWithDescriptorImp = id (*)(id, SEL, id, NS::UInteger, id*, id*);
 
 DispatchImp original_dispatch_threadgroups = nullptr;
@@ -46,6 +47,7 @@ DispatchImp original_dispatch_threads = nullptr;
 SetPipelineImp original_set_compute_pipeline_state = nullptr;
 SetThreadgroupMemoryImp original_set_threadgroup_memory_length = nullptr;
 NewPipelineWithFunctionImp original_new_pipeline_with_function = nullptr;
+NewPipelineWithFunctionOptionsImp original_new_pipeline_with_function_options = nullptr;
 NewPipelineWithDescriptorImp original_new_pipeline_with_descriptor = nullptr;
 
 // Pipelines can be compiled on any thread and are cached by MLX for the
@@ -58,19 +60,92 @@ std::unordered_map<const void*, std::string>& pipeline_to_function_name() {
   return pipeline_names;
 }
 
-void remember_pipeline_name(id pipeline_object, const MTL::Function* compiled_function) {
-  if (pipeline_object == nullptr || compiled_function == nullptr ||
-      compiled_function->name() == nullptr) {
+std::string ns_string_to_utf8(const NS::String* ns_text) {
+  if (ns_text == nullptr || ns_text->utf8String() == nullptr) {
+    return std::string();
+  }
+  return ns_text->utf8String();
+}
+
+void store_pipeline_name(const void* pipeline_object, const std::string& resolved_name) {
+  if (pipeline_object == nullptr || resolved_name.empty()) {
     return;
   }
   const std::lock_guard<std::mutex> names_lock(pipeline_names_mutex);
-  pipeline_to_function_name()[pipeline_object] = compiled_function->name()->utf8String();
+  pipeline_to_function_name()[pipeline_object] = resolved_name;
 }
 
-std::string find_pipeline_name(const void* pipeline_object) {
+void remember_pipeline_name(id pipeline_object,
+                            const MTL::Function* compiled_function,
+                            const MTL::ComputePipelineDescriptor* descriptor = nullptr) {
+  if (pipeline_object == nullptr) {
+    return;
+  }
+  std::string resolved_name;
+  if (compiled_function != nullptr) {
+    resolved_name = ns_string_to_utf8(compiled_function->name());
+    if (resolved_name.empty()) {
+      resolved_name = ns_string_to_utf8(compiled_function->label());
+    }
+  }
+  if (resolved_name.empty() && descriptor != nullptr) {
+    resolved_name = ns_string_to_utf8(descriptor->label());
+  }
+  if (resolved_name.empty()) {
+    const auto* pipeline = reinterpret_cast<const MTL::ComputePipelineState*>(pipeline_object);
+    resolved_name = ns_string_to_utf8(pipeline->label());
+  }
+  store_pipeline_name(pipeline_object, resolved_name);
+}
+
+std::string assign_itemized_unnamed_pipeline_label(const void* pipeline_object,
+                                                   const MTL::ComputePipelineState* pipeline) {
   const std::lock_guard<std::mutex> names_lock(pipeline_names_mutex);
-  const auto name_entry = pipeline_to_function_name().find(pipeline_object);
-  return name_entry == pipeline_to_function_name().end() ? std::string() : name_entry->second;
+  auto& names_map = pipeline_to_function_name();
+  const auto existing_entry = names_map.find(pipeline_object);
+  if (existing_entry != names_map.end()) {
+    return existing_entry->second;
+  }
+  static std::size_t next_unnamed_pipeline_ordinal = 0;
+  const std::string itemized_label =
+      "(unnamed pipeline #" + std::to_string(++next_unnamed_pipeline_ordinal) +
+      ", max_tg=" + std::to_string(pipeline->maxTotalThreadsPerThreadgroup()) +
+      ", tg_mem=" + std::to_string(pipeline->staticThreadgroupMemoryLength()) + "B)";
+  names_map[pipeline_object] = itemized_label;
+  return itemized_label;
+}
+
+std::string find_or_resolve_pipeline_name(const void* pipeline_object,
+                                          const MTL::ComputePipelineState* pipeline,
+                                          const MTL::ComputeCommandEncoder* encoder) {
+  {
+    const std::lock_guard<std::mutex> names_lock(pipeline_names_mutex);
+    const auto name_entry = pipeline_to_function_name().find(pipeline_object);
+    if (name_entry != pipeline_to_function_name().end()) {
+      return name_entry->second;
+    }
+  }
+  if (pipeline != nullptr) {
+    const std::string pipeline_label = ns_string_to_utf8(pipeline->label());
+    if (!pipeline_label.empty()) {
+      store_pipeline_name(pipeline_object, pipeline_label);
+      return pipeline_label;
+    }
+  }
+  if (encoder != nullptr) {
+    const std::string encoder_label = ns_string_to_utf8(encoder->label());
+    if (!encoder_label.empty()) {
+      return encoder_label;
+    }
+  }
+  // Pipelines compiled before install_dispatch_recorder() have no intercepted
+  // MTLFunction name; itemize each distinct cached pipeline state by an
+  // ordinal and its occupancy limits instead of collapsing unrelated kernels
+  // into one "(unnamed pipeline)" bucket (#102).
+  if (pipeline_object != nullptr && pipeline != nullptr) {
+    return assign_itemized_unnamed_pipeline_label(pipeline_object, pipeline);
+  }
+  return std::string();
 }
 
 GridSize to_grid_size(const MTL::Size& metal_size) {
@@ -123,8 +198,10 @@ void set_compute_pipeline_state_hook(id encoder, SEL selector, id pipeline_objec
     return;
   }
   const auto* pipeline = reinterpret_cast<MTL::ComputePipelineState*>(pipeline_object);
+  const auto* compute_encoder = reinterpret_cast<const MTL::ComputeCommandEncoder*>(encoder);
   RecordingState::EncoderPipeline encoder_pipeline;
-  encoder_pipeline.kernel_function_name = find_pipeline_name(pipeline_object);
+  encoder_pipeline.kernel_function_name =
+      find_or_resolve_pipeline_name(pipeline_object, pipeline, compute_encoder);
   encoder_pipeline.max_threads_per_threadgroup = pipeline->maxTotalThreadsPerThreadgroup();
   encoder_pipeline.thread_execution_width = pipeline->threadExecutionWidth();
   encoder_pipeline.static_threadgroup_memory_bytes = pipeline->staticThreadgroupMemoryLength();
@@ -149,12 +226,21 @@ id new_pipeline_with_function_hook(id device, SEL selector, id function_object, 
   return pipeline_object;
 }
 
+id new_pipeline_with_function_options_hook(id device, SEL selector, id function_object,
+                                           NS::UInteger options, id* reflection_out, id* error_out) {
+  const id pipeline_object = original_new_pipeline_with_function_options(
+      device, selector, function_object, options, reflection_out, error_out);
+  remember_pipeline_name(pipeline_object, reinterpret_cast<const MTL::Function*>(function_object));
+  return pipeline_object;
+}
+
 id new_pipeline_with_descriptor_hook(id device, SEL selector, id descriptor_object, NS::UInteger options,
                                      id* reflection_out, id* error_out) {
   const id pipeline_object = original_new_pipeline_with_descriptor(
       device, selector, descriptor_object, options, reflection_out, error_out);
   const auto* descriptor = reinterpret_cast<MTL::ComputePipelineDescriptor*>(descriptor_object);
-  remember_pipeline_name(pipeline_object, descriptor == nullptr ? nullptr : descriptor->computeFunction());
+  remember_pipeline_name(
+      pipeline_object, descriptor == nullptr ? nullptr : descriptor->computeFunction(), descriptor);
   return pipeline_object;
 }
 
@@ -179,6 +265,9 @@ bool install_hooks() {
   // Naming is a bonus: without these hooks launches still record, unnamed.
   replace_method(device_class, "newComputePipelineStateWithFunction:error:",
                  reinterpret_cast<IMP>(new_pipeline_with_function_hook), original_new_pipeline_with_function);
+  replace_method(device_class, "newComputePipelineStateWithFunction:options:reflection:error:",
+                 reinterpret_cast<IMP>(new_pipeline_with_function_options_hook),
+                 original_new_pipeline_with_function_options);
   replace_method(device_class, "newComputePipelineStateWithDescriptor:options:reflection:error:",
                  reinterpret_cast<IMP>(new_pipeline_with_descriptor_hook),
                  original_new_pipeline_with_descriptor);
@@ -190,6 +279,15 @@ bool install_hooks() {
 bool install_dispatch_recorder() {
   static const bool is_installed = install_hooks();
   return is_installed;
+}
+
+std::string latest_recorded_dispatch_kernel_name() {
+  const ActiveRecording active_recording;
+  if (active_recording.recording_state() == nullptr ||
+      active_recording.recording_state()->recorded_dispatches.empty()) {
+    return std::string();
+  }
+  return active_recording.recording_state()->recorded_dispatches.back().kernel_function_name;
 }
 
 DispatchRecordingScope::DispatchRecordingScope(RecordingReach recording_reach)

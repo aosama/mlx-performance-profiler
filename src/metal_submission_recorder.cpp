@@ -1,5 +1,6 @@
 #include "submission_recorder.h"
 
+#include "dispatch_recorder.h"
 #include "gpu_host_clock.h"
 #include "metal_object_classes.h"
 #include "objc_method_hooks.h"
@@ -23,6 +24,9 @@ struct SubmissionRecordingScope::RecordingState {
   std::vector<CommittedBufferEntry> committed_buffers;
   int blocking_wait_count = 0;
   double blocking_wait_microseconds = 0.0;
+  bool is_recording_wait_details = false;
+  std::size_t committed_buffers_at_last_wait = 0;
+  std::vector<BlockingWaitEvent> blocking_wait_events;
   EvaluationBoundaryListener* evaluation_boundary_listener = nullptr;
 };
 
@@ -44,13 +48,25 @@ WaitUntilSignaledValueImp original_wait_until_signaled_value = nullptr;
 // Looked up after the wait, never held across it: a process-wide recording's
 // lock must not be held while a thread blocks on the GPU. A wait counts when
 // a recording is open as it ends.
-void count_blocking_wait(double wait_started_seconds) {
+void count_blocking_wait(double wait_started_seconds, BlockingWaitCategory wait_category) {
   const double wait_finished_seconds = current_gpu_host_seconds();
   const ActiveRecording active_recording;
   if (active_recording.recording_state() != nullptr) {
     RecordingState& recording_state = *active_recording.recording_state();
+    const double wait_duration_microseconds =
+        std::max(0.0, (wait_finished_seconds - wait_started_seconds) * 1e6);
     ++recording_state.blocking_wait_count;
-    recording_state.blocking_wait_microseconds += (wait_finished_seconds - wait_started_seconds) * 1e6;
+    recording_state.blocking_wait_microseconds += wait_duration_microseconds;
+    if (recording_state.is_recording_wait_details) {
+      const std::size_t current_buffer_count = recording_state.committed_buffers.size();
+      const int buffers_since_previous_wait = current_buffer_count >= recording_state.committed_buffers_at_last_wait
+          ? static_cast<int>(current_buffer_count - recording_state.committed_buffers_at_last_wait)
+          : 0;
+      recording_state.committed_buffers_at_last_wait = current_buffer_count;
+      recording_state.blocking_wait_events.push_back(BlockingWaitEvent{
+          wait_category, wait_duration_microseconds, buffers_since_previous_wait,
+          latest_recorded_dispatch_kernel_name()});
+    }
     // Under the recording's lock, so the listener cannot be detached while
     // it runs. It only reads counters (see evaluation_boundary_listener.h);
     // the wired memory sampler takes MLX's allocator lock, which is safe
@@ -80,7 +96,7 @@ void commit_hook(id command_buffer_object, SEL selector) {
 void wait_until_completed_hook(id command_buffer_object, SEL selector) {
   const double wait_started_seconds = current_gpu_host_seconds();
   original_wait_until_completed(command_buffer_object, selector);
-  count_blocking_wait(wait_started_seconds);
+  count_blocking_wait(wait_started_seconds, BlockingWaitCategory::stream_synchronize);
 }
 
 bool wait_until_signaled_value_hook(id shared_event_object, SEL selector, std::uint64_t awaited_value,
@@ -88,7 +104,7 @@ bool wait_until_signaled_value_hook(id shared_event_object, SEL selector, std::u
   const double wait_started_seconds = current_gpu_host_seconds();
   const bool is_signaled =
       original_wait_until_signaled_value(shared_event_object, selector, awaited_value, timeout_milliseconds);
-  count_blocking_wait(wait_started_seconds);
+  count_blocking_wait(wait_started_seconds, BlockingWaitCategory::eval_event_wait);
   return is_signaled;
 }
 
@@ -173,6 +189,12 @@ void SubmissionRecordingScope::set_evaluation_boundary_listener(
   SubmissionSlots::swap_open_recording(recording_reach_, recording_state_.get());
 }
 
+void SubmissionRecordingScope::set_record_wait_details(bool is_enabled) {
+  SubmissionSlots::swap_open_recording(recording_reach_, nullptr);
+  recording_state_->is_recording_wait_details = is_enabled;
+  SubmissionSlots::swap_open_recording(recording_reach_, recording_state_.get());
+}
+
 SubmissionRecord SubmissionRecordingScope::finish_and_take_record() {
   // The profiler's own waits below are not the procedure's: recording
   // pauses while they run (and, process-wide, while the record is read).
@@ -205,9 +227,12 @@ SubmissionRecord SubmissionRecordingScope::finish_and_take_record() {
   }
   submission_record.blocking_wait_count = recording_state_->blocking_wait_count;
   submission_record.blocking_wait_microseconds = recording_state_->blocking_wait_microseconds;
+  submission_record.blocking_wait_events = std::move(recording_state_->blocking_wait_events);
   EvaluationBoundaryListener* evaluation_boundary_listener = recording_state_->evaluation_boundary_listener;
+  const bool is_recording_wait_details = recording_state_->is_recording_wait_details;
   *recording_state_ = RecordingState{};
   recording_state_->evaluation_boundary_listener = evaluation_boundary_listener;
+  recording_state_->is_recording_wait_details = is_recording_wait_details;
   SubmissionSlots::swap_open_recording(recording_reach_, recording_state_.get());
   return submission_record;
 }
