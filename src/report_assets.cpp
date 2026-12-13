@@ -154,6 +154,27 @@ pre { background: var(--panel); border: 1px solid var(--rule); padding: 10px; ov
 .advisor-evidence dt { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .advisor-evidence dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .advisor-empty { color: var(--slice-compute); font-weight: 500; }
+.explain-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.explain-header h2 { margin-right: 4px; border-bottom: none; padding-bottom: 0; }
+.explain-phase-badge { font-size: 11px; font-weight: 600; background: var(--lane);
+  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 8px; }
+.explain-toggle { display: inline-flex; border: 1px solid var(--rule); border-radius: 5px;
+  overflow: hidden; margin-left: auto; }
+.explain-mode-btn { background: var(--page); color: var(--muted); border: none; padding: 4px 10px;
+  font-size: 11px; cursor: pointer; }
+.explain-mode-btn[aria-pressed="true"] { background: var(--header); color: var(--header-ink); font-weight: 600; }
+.explain-details { margin-top: 6px; max-width: 1100px; }
+.explain-tree { list-style: none; margin: 8px 0 0; padding: 8px 12px; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; }
+.explain-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0;
+  border-bottom: 1px dashed var(--rule); font-size: 12px; }
+.explain-row:last-child { border-bottom: none; }
+.explain-tree-line code { white-space: pre; color: var(--muted); }
+.explain-desc { color: var(--muted); font-size: 11px; }
+.explain-metrics { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.explain-primitive { display: none; }
+.explain-section.explain-mode-primitives .explain-relational { display: none; }
+.explain-section.explain-mode-primitives .explain-primitive { display: inline; }
 )CSS";
 }
 
@@ -187,13 +208,27 @@ root.querySelectorAll("table.sortable").forEach(function (table) {
   });
 });
 }
+function enableExplainPlanToggles(root) {
+root.querySelectorAll(".explain-section").forEach(function (section) {
+  section.querySelectorAll(".explain-mode-btn").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var mode = button.getAttribute("data-explain-mode");
+      section.classList.toggle("explain-mode-primitives", mode === "primitives");
+      section.querySelectorAll(".explain-mode-btn").forEach(function (other) {
+        other.setAttribute("aria-pressed", String(other === button));
+      });
+    });
+  });
+});
+}
 )JS";
 }
 
 std::string_view report_sort_script() {
   // Static reports: define the function and apply it to the whole page.
   static const std::string sort_script =
-      std::string(report_sort_function()) + "enableSortableTables(document);\n";
+      std::string(report_sort_function()) +
+      "enableSortableTables(document);\nenableExplainPlanToggles(document);\n";
   return sort_script;
 }
 

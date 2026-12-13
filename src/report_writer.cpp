@@ -3,8 +3,12 @@
 #include "gpu_backend_vocabulary.h"
 #include "dot_writer.h"
 #include "graph_view_section.h"
+#include "logical_plan.h"
+#include "operation_totals.h"
+#include "plan_advisor.h"
 #include "report_assets.h"
 #include "report_advisor_section.h"
+#include "report_logical_plan_section.h"
 #include "report_gantt_section.h"
 #include "report_operation_totals_section.h"
 #include "report_stage_table_section.h"
@@ -26,6 +30,7 @@ std::string render_page_header(const std::string& report_title) {
               << "</h1><p>mlx-performance-profiler — what MLX actually did, and what it"
               << " was waiting for</p></header><nav><a href=\"#job\">Job</a>"
               << "<a href=\"#plan-advisor\">Advisor</a>"
+              << "<a href=\"#explain-plan\">EXPLAIN</a>"
               << "<a href=\"#operation-totals\">Totals</a>"
               << "<a href=\"#timeline\">Timeline</a><a href=\"#tasks\">Tasks</a>"
               << "<a href=\"#data-and-arithmetic\">Data and arithmetic</a>"
@@ -82,6 +87,14 @@ bool write_text_file(const std::string& file_path, const std::string& file_text)
 std::string build_report_document(
     const ReportInputs& report_inputs,
     const std::string& measurement_document_json) {
+  const std::vector<OperationTotal> operation_totals = compute_operation_totals(
+      report_inputs.gpu_timeline, report_inputs.serial_telemetry, report_inputs.machine_ceilings);
+  const PlanAdvisorContext advisor_context = build_plan_advisor_context(
+      report_inputs.timeline_graph, report_inputs.gpu_timeline, report_inputs.serial_telemetry,
+      report_inputs.job_totals, report_inputs.machine_ceilings, operation_totals,
+      report_inputs.graph_build_passes, report_inputs.unsplit_submission_record);
+  const std::vector<AdvisorFinding> advisor_findings = run_plan_advisor(advisor_context);
+  const LogicalPlan logical_plan = lift_logical_plan(advisor_context, advisor_findings);
   std::ostringstream report_html;
   report_html << "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
               << "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
@@ -90,7 +103,8 @@ std::string build_report_document(
               << "</style></head><body>"
               << render_page_header(report_inputs.report_title)
               << render_summary_section(report_inputs)
-              << render_advisor_section(report_inputs)
+              << render_advisor_findings_section(report_inputs.gpu_timeline, advisor_findings)
+              << render_logical_plan_panel(logical_plan)
               << render_operation_totals_section(report_inputs)
               << render_gantt_section(report_inputs)
               << render_wired_memory_section(
