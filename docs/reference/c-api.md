@@ -201,6 +201,17 @@ int mlx_perf_install_launch_recorder(void);
 
 Optional. Starts observing the kernel launches MLX encodes, so every kernel MLX compiles from then on is named in the launch records (`kernel_dispatches[].kernel_function_name` in the [measurement file](../measurement-file.md#nodes)). Call it before your program's first MLX evaluation. Without it the first profile starts the observer, and kernels compiled earlier are recorded unnamed, though their shapes are still recorded. It never changes what MLX computes. Returns `1` when observing, `0` when this GPU's Metal classes cannot be observed (launch records are then empty). Safe to call repeatedly.
 
+### mlx_perf_doctor
+
+```c
+int mlx_perf_doctor(const char* extra_search_path,
+                    mlx_perf_doctor_summary* summary_out,
+                    char* report_buffer,
+                    size_t report_buffer_size);
+```
+
+Searches standard local locations (plus `extra_search_path` when non-`NULL`) for prebuilt MLX prefixes, compares each release against the tested set, populates `summary_out` if non-`NULL`, and writes a formatted report and fix-it list into `report_buffer` (always NUL-terminated when `report_buffer_size > 0`, or printed via console output when `report_buffer` is `NULL`). Never reads `MLX_PREFIX` from the environment.
+
 ### mlx_perf_version
 
 ```c
@@ -831,6 +842,19 @@ typedef struct mlx_perf_kernel_variant_sweep_summary {
 ```
 
 Headline ranking summary returned by `mlx_perf_sweep_kernel_variants_to_report`.
+
+### mlx_perf_doctor_summary
+
+```c
+typedef struct mlx_perf_doctor_summary {
+  int candidate_count;
+  int ready_candidate_count;
+  int tested_candidate_count;
+  int has_recommended_prefix;
+} mlx_perf_doctor_summary;
+```
+
+Counts of discovered, ready, and tested MLX prefixes returned by `mlx_perf_doctor`.
 
 ## Constants
 

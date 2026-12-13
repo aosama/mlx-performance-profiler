@@ -11,12 +11,15 @@
 #include "measurement_document.h"
 #include "measurement_file.h"
 #include "measurement_session.h"
+#include "mlx_prefix_doctor.h"
 #include "paired_measurement.h"
 #include "plan_advisor.h"
 #include "report_bundle.h"
 #include "report_writer.h"
 #include "text_format.h"
 
+#include <algorithm>
+#include <cstring>
 #include <exception>
 #include <initializer_list>
 #include <stdexcept>
@@ -383,6 +386,46 @@ extern "C" void mlx_perf_set_console_output(int is_enabled) {
 
 extern "C" int mlx_perf_install_launch_recorder(void) {
   return install_dispatch_recorder() ? 1 : 0;
+}
+
+extern "C" int mlx_perf_doctor(const char* extra_search_path,
+                               mlx_perf_doctor_summary* summary_out,
+                               char* report_buffer,
+                               size_t report_buffer_size) {
+  clear_last_c_api_error();
+  try {
+    std::vector<std::string> search_paths = default_mlx_prefix_search_paths();
+    if (extra_search_path != nullptr && extra_search_path[0] != '\0') {
+      search_paths.emplace_back(extra_search_path);
+    }
+    const DoctorReport doctor_report =
+        run_mlx_prefix_doctor(search_paths, default_tested_mlx_versions());
+    if (summary_out != nullptr) {
+      mlx_perf_doctor_summary summary{};
+      summary.candidate_count = static_cast<int>(doctor_report.candidates.size());
+      for (const MlxPrefixCandidate& candidate : doctor_report.candidates) {
+        if (candidate.is_ready()) {
+          ++summary.ready_candidate_count;
+          if (candidate.is_tested_release) {
+            ++summary.tested_candidate_count;
+          }
+        }
+      }
+      summary.has_recommended_prefix = doctor_report.recommended_prefix.empty() ? 0 : 1;
+      *summary_out = summary;
+    }
+    const std::string formatted = format_doctor_report(doctor_report);
+    if (report_buffer != nullptr && report_buffer_size > 0) {
+      const std::size_t copy_length = std::min(formatted.size(), report_buffer_size - 1);
+      std::memcpy(report_buffer, formatted.data(), copy_length);
+      report_buffer[copy_length] = '\0';
+    } else if (report_buffer == nullptr) {
+      print_progress_line("%s", formatted.c_str());
+    }
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
 }
 
 extern "C" const char* mlx_perf_version(void) { return MLX_PERF_VERSION_STRING; }
