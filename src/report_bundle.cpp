@@ -2,6 +2,7 @@
 
 #include "console_output.h"
 #include "comparison_record.h"
+#include "embedded_graph_document.h"
 #include "json_writer.h"
 #include "measurement_document.h"
 #include "measurement_file.h"
@@ -20,10 +21,11 @@ std::string variant_file_base(const ReportBundleRequest& bundle_request,
   return bundle_request.file_base + "_" + variant_measurement.variant_name;
 }
 
-// The measurement document as text, which both the variant's report and the
-// comparison page embed for their graph views. Built once per variant.
-std::string build_measurement_document_text(const VariantMeasurement& variant_measurement) {
-  return write_json(build_measurement_document(variant_measurement));
+// Packages a measurement document for single-file HTML embedding, trimming
+// non-graph sections and lazy-storing per-node hover payloads (#100).
+std::string build_embedded_document_text(const JsonValue& measurement_document,
+                                         bool is_compact_report) {
+  return write_embedded_graph_document(measurement_document, {is_compact_report});
 }
 
 ReportPaths write_variant(const ReportBundleRequest& bundle_request,
@@ -46,13 +48,14 @@ ReportPaths write_variant(const ReportBundleRequest& bundle_request,
   return report_paths;
 }
 
-// The same measurement as data, beside its report, for callers that assert
-// on or plot numbers rather than read a page.
+// The same measurement as full schema-v1 data, beside its report, for callers
+// that assert on or plot numbers rather than read a page.
 bool write_variant_measurements(const ReportBundleRequest& bundle_request,
-                                const VariantMeasurement& variant_measurement) {
+                                const VariantMeasurement& variant_measurement,
+                                const JsonValue& measurement_document) {
   const std::string measurement_path =
-      write_measurement_file(variant_measurement, bundle_request.output_directory,
-                             variant_file_base(bundle_request, variant_measurement));
+      write_json_file(measurement_document, bundle_request.output_directory,
+                      variant_file_base(bundle_request, variant_measurement));
   if (measurement_path.empty()) {
     print_error_line("error: could not write the measurements of %s\n",
                  variant_measurement.variant_name.c_str());
@@ -131,20 +134,22 @@ bool write_report_bundle(const ReportBundleRequest& bundle_request,
                  paired_measurement.candidate.variant_name.c_str());
     return false;
   }
-  const std::string baseline_document_json =
-      build_measurement_document_text(paired_measurement.baseline);
-  const std::string candidate_document_json =
-      build_measurement_document_text(paired_measurement.candidate);
+  const JsonValue baseline_document = build_measurement_document(paired_measurement.baseline);
+  const JsonValue candidate_document = build_measurement_document(paired_measurement.candidate);
+  const std::string baseline_embedded_json =
+      build_embedded_document_text(baseline_document, bundle_request.compact_report);
+  const std::string candidate_embedded_json =
+      build_embedded_document_text(candidate_document, bundle_request.compact_report);
   const ReportPaths baseline_paths =
-      write_variant(bundle_request, paired_measurement.baseline, baseline_document_json);
+      write_variant(bundle_request, paired_measurement.baseline, baseline_embedded_json);
   const ReportPaths candidate_paths =
-      write_variant(bundle_request, paired_measurement.candidate, candidate_document_json);
+      write_variant(bundle_request, paired_measurement.candidate, candidate_embedded_json);
   const bool is_baseline_measurement_written =
-      write_variant_measurements(bundle_request, paired_measurement.baseline);
+      write_variant_measurements(bundle_request, paired_measurement.baseline, baseline_document);
   const bool is_candidate_measurement_written =
-      write_variant_measurements(bundle_request, paired_measurement.candidate);
+      write_variant_measurements(bundle_request, paired_measurement.candidate, candidate_document);
   const bool is_comparison_written = write_comparison_page(
-      bundle_request, paired_measurement, baseline_document_json, candidate_document_json);
+      bundle_request, paired_measurement, baseline_embedded_json, candidate_embedded_json);
   const bool is_record_written = write_comparison_record(bundle_request, paired_measurement);
   return baseline_paths.is_written && candidate_paths.is_written &&
          is_baseline_measurement_written && is_candidate_measurement_written &&

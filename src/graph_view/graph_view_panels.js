@@ -73,18 +73,22 @@
     var stagePosition = graphModel.nodeToStage[nodeRecord.position];
     var stageRecord = stagePosition === undefined ? null : graphModel.stageRecords[stagePosition];
     var isTimedByStage = stageRecord !== null && typeof nodeRecord.wall_us !== "number";
-    var facts = [["shape", "[" + (nodeRecord.shape || []).join(", ") + "] " + nodeRecord.dtype],
-                 ["output", graphView.formatBytes(nodeRecord.output_bytes)],
+    var facts = [["output", graphView.formatBytes(nodeRecord.output_bytes)],
                  ["stream", nodeRecord.stream_index],
                  ["run alone", formatMicroseconds(nodeRecord.serial_duration_us)]];
+    if (!graphModel.hoverPayloadsOmitted) {
+      facts.unshift(["shape", "[" + (nodeRecord.shape || []).join(", ") + "] " + (nodeRecord.dtype || "")]);
+    }
     if (nodeRecord.kernel_name) { facts.unshift(["kernel", nodeRecord.kernel_name]); }
     if (stageRecord) { facts.push(["stage", stageRecord.stage_name]); }
+    var compactNote = graphModel.hoverPayloadsOmitted
+      ? "<p class=\"gv-note\">Per-node hover details omitted (compact report).</p>" : "";
     return "<h4>" + escapeHtml(nodeRecord.op_name || nodeRecord.label) + " <small>" +
            escapeHtml(nodeRecord.label) + "</small></h4>" +
            renderClassification(isTimedByStage ? stageRecord.classification : nodeRecord.classification,
                                 isTimedByStage ? " (its stage)" : "") +
            renderFacts(facts) + renderSliceBreakdown(isTimedByStage ? stageRecord : nodeRecord, theme) +
-           renderLaunches(nodeRecord, graphModel.gpuCoreCount) +
+           renderLaunches(nodeRecord, graphModel.gpuCoreCount) + compactNote +
            (isTimedByStage ? "<p class=\"gv-note\">Timed as part of its stage: the bar is the stage's," +
                              " \"run alone\" is this node by itself.</p>" : "");
   }
@@ -103,7 +107,10 @@
     if (elementData.kind === "ghost") {
       return "<h4>" + escapeHtml(elementData.caption) + "</h4><p class=\"gv-note\">Click to open that stage.</p>";
     }
-    return describeNodeHtml(graphModel, graphModel.positionToNode[elementData.position], theme);
+    var nodeRecord = graphView.resolveNodeDetails
+      ? graphView.resolveNodeDetails(graphModel, elementData.position)
+      : graphModel.positionToNode[elementData.position];
+    return describeNodeHtml(graphModel, nodeRecord, theme);
   };
 
   function legendEntries(theme, colourMode, shownClassifications, streamIndices, isCostRunAlone) {

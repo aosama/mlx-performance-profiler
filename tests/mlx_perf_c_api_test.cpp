@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 
@@ -515,6 +516,39 @@ void should_reject_invalid_compare_options_struct_size_and_accept_older_prefix()
   EXPECT_TRUE(std::string(mlx_perf_last_error()).find("output 0 differs") != std::string::npos);
 }
 
+std::string read_text_file(const std::string& file_path) {
+  std::ifstream input_stream(file_path);
+  return std::string(std::istreambuf_iterator<char>(input_stream), {});
+}
+
+void should_write_compact_report_when_compact_report_option_is_set() {
+  ApiFixture fixture;
+  mlx_perf_profile_options full_options{};
+  full_options.struct_size = sizeof(mlx_perf_profile_options);
+  full_options.compact_report = 0;
+  EXPECT_TRUE(mlx_perf_profile_to_report_with_options(
+                  build_two_stream_graph, &fixture.payload, "full_variant", "Full Report", ".",
+                  "c_api_full_report", &full_options, nullptr) == 0);
+
+  mlx_perf_profile_options compact_options{};
+  compact_options.struct_size = sizeof(mlx_perf_profile_options);
+  compact_options.compact_report = 1;
+  EXPECT_TRUE(mlx_perf_profile_to_report_with_options(
+                  build_two_stream_graph, &fixture.payload, "compact_variant", "Compact Report", ".",
+                  "c_api_compact_report", &compact_options, nullptr) == 0);
+
+  const std::string full_html = read_text_file("c_api_full_report.html");
+  const std::string compact_html = read_text_file("c_api_compact_report.html");
+  EXPECT_TRUE(full_html.find("\"format\":\"embedded_v1\"") != std::string::npos);
+  EXPECT_TRUE(compact_html.find("\"hover_payloads_omitted\":true") != std::string::npos);
+  EXPECT_TRUE(compact_html.find("\"node_details\"") == std::string::npos);
+  EXPECT_TRUE(compact_html.size() < full_html.size());
+  // On-disk measurement JSON stays full measurement schema in both modes.
+  const mlx_perf::JsonValue compact_json = mlx_perf::parse_json_file("c_api_compact_report.json");
+  EXPECT_TRUE(compact_json.at("schema_version").as_number() == 2);
+  EXPECT_TRUE(!compact_json.at("nodes").as_array().empty());
+}
+
 void should_reject_a_null_mlx_c_vector() {
   bool has_thrown = false;
   try {
@@ -554,6 +588,7 @@ int main() {
       TEST_CASE(should_keep_the_c_struct_sizes_the_rust_mirror_expects),
       TEST_CASE(should_compare_jobs_with_different_output_shapes_when_options_allow_it),
       TEST_CASE(should_reject_invalid_compare_options_struct_size_and_accept_older_prefix),
+      TEST_CASE(should_write_compact_report_when_compact_report_option_is_set),
       TEST_CASE(should_reject_a_null_mlx_c_vector),
   });
 }

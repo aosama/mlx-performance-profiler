@@ -169,6 +169,7 @@ add_library(mlx_perf STATIC
     src/text_format.cpp
     src/latency_slices.cpp
     src/dot_writer.cpp
+    src/embedded_graph_document.cpp
     src/graph_view_section.cpp
     "${MLX_PERF_GRAPH_VIEW_ASSETS_SOURCE}"
     src/report_assets.cpp

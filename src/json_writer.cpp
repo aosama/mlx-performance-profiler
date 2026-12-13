@@ -61,45 +61,63 @@ void append_string(std::string& json_text, const std::string& text_value) {
   json_text += '"';
 }
 
-void append_value(std::string& json_text, const JsonValue& json_value, int nesting_depth);
+void append_value(std::string& json_text, const JsonValue& json_value, int nesting_depth,
+                  bool is_pretty);
 
 void append_array(std::string& json_text, const JsonValue::Array& array_values,
-                  int nesting_depth) {
+                  int nesting_depth, bool is_pretty) {
   if (array_values.empty()) {
     json_text += "[]";
     return;
   }
-  json_text += "[\n";
+  json_text += is_pretty ? "[\n" : "[";
   for (std::size_t element_index = 0; element_index < array_values.size(); ++element_index) {
-    append_indent(json_text, nesting_depth + 1);
-    append_value(json_text, array_values[element_index], nesting_depth + 1);
-    json_text += element_index + 1 < array_values.size() ? ",\n" : "\n";
+    if (is_pretty) {
+      append_indent(json_text, nesting_depth + 1);
+    }
+    append_value(json_text, array_values[element_index], nesting_depth + 1, is_pretty);
+    if (element_index + 1 < array_values.size()) {
+      json_text += is_pretty ? ",\n" : ",";
+    } else if (is_pretty) {
+      json_text += '\n';
+    }
   }
-  append_indent(json_text, nesting_depth);
+  if (is_pretty) {
+    append_indent(json_text, nesting_depth);
+  }
   json_text += ']';
 }
 
 void append_object(std::string& json_text, const JsonValue::Object& object_members,
-                   int nesting_depth) {
+                   int nesting_depth, bool is_pretty) {
   if (object_members.empty()) {
     json_text += "{}";
     return;
   }
-  json_text += "{\n";
+  json_text += is_pretty ? "{\n" : "{";
   std::size_t written_member_count = 0;
   for (const auto& [member_name, member_value] : object_members) {
-    append_indent(json_text, nesting_depth + 1);
+    if (is_pretty) {
+      append_indent(json_text, nesting_depth + 1);
+    }
     append_string(json_text, member_name);
-    json_text += ": ";
-    append_value(json_text, member_value, nesting_depth + 1);
+    json_text += is_pretty ? ": " : ":";
+    append_value(json_text, member_value, nesting_depth + 1, is_pretty);
     ++written_member_count;
-    json_text += written_member_count < object_members.size() ? ",\n" : "\n";
+    if (written_member_count < object_members.size()) {
+      json_text += is_pretty ? ",\n" : ",";
+    } else if (is_pretty) {
+      json_text += '\n';
+    }
   }
-  append_indent(json_text, nesting_depth);
+  if (is_pretty) {
+    append_indent(json_text, nesting_depth);
+  }
   json_text += '}';
 }
 
-void append_value(std::string& json_text, const JsonValue& json_value, int nesting_depth) {
+void append_value(std::string& json_text, const JsonValue& json_value, int nesting_depth,
+                  bool is_pretty) {
   if (json_value.is_null()) {
     json_text += "null";
   } else if (json_value.is_bool()) {
@@ -109,9 +127,9 @@ void append_value(std::string& json_text, const JsonValue& json_value, int nesti
   } else if (json_value.is_string()) {
     append_string(json_text, json_value.as_string());
   } else if (json_value.is_array()) {
-    append_array(json_text, json_value.as_array(), nesting_depth);
+    append_array(json_text, json_value.as_array(), nesting_depth, is_pretty);
   } else {
-    append_object(json_text, json_value.as_object(), nesting_depth);
+    append_object(json_text, json_value.as_object(), nesting_depth, is_pretty);
   }
 }
 
@@ -119,8 +137,14 @@ void append_value(std::string& json_text, const JsonValue& json_value, int nesti
 
 std::string write_json(const JsonValue& document) {
   std::string json_text;
-  append_value(json_text, document, 0);
+  append_value(json_text, document, 0, true);
   json_text += '\n';
+  return json_text;
+}
+
+std::string write_compact_json(const JsonValue& document) {
+  std::string json_text;
+  append_value(json_text, document, 0, false);
   return json_text;
 }
 

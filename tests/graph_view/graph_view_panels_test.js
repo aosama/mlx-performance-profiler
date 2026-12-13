@@ -105,3 +105,45 @@ test("should_escape_markup_in_an_author_chosen_kernel_name", () => {
 test("should_escape_every_html_special_character", () => {
   assert.equal(graphView.escapeHtml("<a href=\"x\">&'</a>"), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");
 });
+
+test("should_lazily_expand_embedded_v1_node_details_and_escape_hostile_strings", () => {
+  const embeddedDoc = {
+    format: "embedded_v1",
+    variant_name: "v",
+    granularity: "per_node",
+    gpu_core_count: 16,
+    strings: ["Matmul", "compute", "float16", "<img src=x>"],
+    stages: [],
+    nodes: [
+      [0, "n0", 0, -1, 0, 1024, [], [], 1, 20.0, 1, 18.0, [1, 4, 1, [3]]],
+    ],
+    node_details: [
+      [[1, 512], 2, [25.0, 1.0, 2.0, 0.0, 1.0, 20.0, 1.0], [[3, 4, 32]]],
+    ],
+  };
+  const graphModel = graphView.buildGraphModel(embeddedDoc);
+  const cardHtml = graphView.describeElementHtml(graphModel, THEME, { kind: "node", position: 0 });
+  assert.match(cardHtml, /\[1, 512\] float16/);
+  assert.match(cardHtml, /gv-slice-bar/);
+  assert.match(cardHtml, /⚠ 4 of 16 cores/);
+  assert.doesNotMatch(cardHtml, /<img/);
+});
+
+test("should_note_omitted_hover_payloads_in_compact_embedded_report", () => {
+  const compactDoc = {
+    format: "embedded_v1",
+    variant_name: "compact",
+    granularity: "per_node",
+    gpu_core_count: 16,
+    hover_payloads_omitted: true,
+    strings: ["Matmul", "compute"],
+    stages: [],
+    nodes: [
+      [0, "n0", 0, -1, 0, 2048, [], [], 1, 15.0, 1, 12.0, [1, 4, 1, []]],
+    ],
+  };
+  const graphModel = graphView.buildGraphModel(compactDoc);
+  const cardHtml = graphView.describeElementHtml(graphModel, THEME, { kind: "node", position: 0 });
+  assert.match(cardHtml, /Per-node hover details omitted \(compact report\)/);
+  assert.doesNotMatch(cardHtml, /<td>shape<\/td>/);
+});

@@ -146,6 +146,9 @@ typedef struct mlx_perf_profile_options {
   void* advisor_finding_callback_payload;
   /* Optional output filled with aggregate Plan Advisor counts (#103). */
   mlx_perf_advisor_summary* advisor_summary_out;
+  /* Non-zero drops per-node hover payloads from the embedded HTML graph store
+   * while keeping stages, timelines, advisor, and summary intact (#100). */
+  int compact_report;
 } mlx_perf_profile_options;
 
 /* Measures the job and writes its HTML report and its measurement file
@@ -274,6 +277,9 @@ typedef struct mlx_perf_compare_options {
    * `build_graph` with the timed round index (or -1 for non-round passes). */
   mlx_perf_build_graph_for_round_fn baseline_build_graph_for_round;
   mlx_perf_build_graph_for_round_fn candidate_build_graph_for_round;
+  /* Non-zero drops per-node hover payloads from embedded HTML graph stores
+   * while keeping stages, timelines, and verdicts intact (#100). */
+  int compact_report;
 } mlx_perf_compare_options;
 
 /* Measures two implementations of one job with their passes interleaved
