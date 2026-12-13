@@ -49,6 +49,7 @@ double find_run_finished_seconds(double run_returned_seconds, const std::vector<
 // record neither, so their timing carries no observer's cost.
 struct ObservedRunRecords {
   std::vector<KernelDispatch> kernel_launches;
+  std::vector<BlockingWaitEvent> blocking_wait_events;
   std::vector<WiredMemorySample> wired_memory_samples;
 };
 
@@ -85,6 +86,7 @@ ProcedureRun run_procedure_once(ProcedureJob& procedure_job, ObservedRunRecords*
   run_memory_meter.start();
   SubmissionRecordingScope submission_scope(RecordingReach::whole_process);
   if (is_observed) {
+    submission_scope.set_record_wait_details(true);
     submission_scope.set_evaluation_boundary_listener(wired_memory_sampler.get());
     wired_memory_sampler->start();
   }
@@ -99,6 +101,7 @@ ProcedureRun run_procedure_once(ProcedureJob& procedure_job, ObservedRunRecords*
   if (is_observed) {
     submission_scope.set_evaluation_boundary_listener(nullptr);
     observed_run_records->kernel_launches = dispatch_scope->take_recorded_dispatches();
+    observed_run_records->blocking_wait_events = submission_record.blocking_wait_events;
     observed_run_records->wired_memory_samples = wired_memory_sampler->finish();
   }
   return summarize_run(submission_record, started_seconds, finished_seconds, memory_figures);
@@ -125,6 +128,7 @@ void run_warm_ups_and_observed_runs(const ComparedProcedure& baseline, const Com
     ObservedRunRecords observed_run_records;
     procedure_measurement->observed_run = run_procedure_once(compared_procedure.procedure_job, &observed_run_records);
     procedure_measurement->observed_launches = std::move(observed_run_records.kernel_launches);
+    procedure_measurement->observed_blocking_waits = std::move(observed_run_records.blocking_wait_events);
     procedure_measurement->observed_wired_memory = std::move(observed_run_records.wired_memory_samples);
     pair_progress.advance();
   }

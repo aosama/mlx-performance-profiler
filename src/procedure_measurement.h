@@ -10,6 +10,7 @@
 // Every run, judged or not, also reads its memory figures just before and
 // just after it (run_memory_meter), so memory is judged on the same rounds.
 
+#include "blocking_wait_summary.h"
 #include "dispatch_occupancy.h"
 #include "gpu_device_facts.h"
 #include "procedure_job.h"
@@ -44,6 +45,8 @@ struct ProcedureMeasurement {
   // The extra run that recorded kernel launches (not judged).
   ProcedureRun observed_run;
   std::vector<KernelDispatch> observed_launches;
+  // Per-wait breakdown captured on the observed run only (not judged, #102).
+  std::vector<BlockingWaitEvent> observed_blocking_waits;
   // The observed run's wired memory, sampled at its evaluation boundaries
   // and on a fine interval, then until macOS un-wired what it released (#45).
   std::vector<WiredMemorySample> observed_wired_memory;

@@ -32,6 +32,7 @@
 #include "recording_slots.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace mlx_perf {
@@ -41,6 +42,10 @@ namespace mlx_perf {
 // Metal, an encoder class without the expected methods): scopes then record
 // nothing.
 bool install_dispatch_recorder();
+
+// Returns the function name of the most recently recorded dispatch in the
+// active scope (calling thread or whole-process), or empty when none exists.
+std::string latest_recorded_dispatch_kernel_name();
 
 // Records every kernel launch MLX encodes while it is alive: on this thread
 // (the default), or on any thread. Scopes of one reach nest: an inner scope
