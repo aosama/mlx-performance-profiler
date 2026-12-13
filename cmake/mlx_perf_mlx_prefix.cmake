@@ -13,20 +13,78 @@
 # may work; configure warns so the gap is visible rather than silent.
 set(MLX_PERF_TESTED_MLX_VERSIONS "0.32.4;0.32.5")
 
+# Searches standard local directories (never MLX_PREFIX from the environment)
+# and builds a short configure-time doctor summary of discovered MLX prefixes
+# and fix-it hints (#98).
+function(mlx_perf_format_prefix_doctor_summary summary_variable)
+  set(candidate_prefixes "")
+  if(DEFINED ENV{HOME} AND EXISTS "$ENV{HOME}/.cache/mlx-bridge/native")
+    file(GLOB native_cache_prefixes LIST_DIRECTORIES true
+         "$ENV{HOME}/.cache/mlx-bridge/native/*/prefix")
+    list(APPEND candidate_prefixes ${native_cache_prefixes})
+  endif()
+  foreach(static_root "/opt/homebrew" "/usr/local" "${CMAKE_SOURCE_DIR}/../mlx/build/install")
+    if(EXISTS "${static_root}/include/mlx/mlx.h")
+      list(APPEND candidate_prefixes "${static_root}")
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES candidate_prefixes)
+
+  set(doctor_lines "\nmlx_perf doctor (tested MLX releases: ${MLX_PERF_TESTED_MLX_VERSIONS}):")
+  set(recommended_prefix "")
+  set(found_any FALSE)
+  foreach(candidate_prefix IN LISTS candidate_prefixes)
+    if(EXISTS "${candidate_prefix}/include/mlx/mlx.h" AND EXISTS "${candidate_prefix}/include/mlx/version.h")
+      set(found_any TRUE)
+      file(READ "${candidate_prefix}/include/mlx/version.h" candidate_version_text)
+      set(candidate_version "unknown")
+      if(candidate_version_text MATCHES "#define MLX_VERSION_MAJOR ([0-9]+)" )
+        set(c_major "${CMAKE_MATCH_1}")
+        if(candidate_version_text MATCHES "#define MLX_VERSION_MINOR ([0-9]+)")
+          set(c_minor "${CMAKE_MATCH_1}")
+          if(candidate_version_text MATCHES "#define MLX_VERSION_PATCH ([0-9]+)")
+            set(candidate_version "${c_major}.${c_minor}.${CMAKE_MATCH_1}")
+          endif()
+        endif()
+      endif()
+      if(candidate_version IN_LIST MLX_PERF_TESTED_MLX_VERSIONS)
+        set(release_tag "tested")
+        if(NOT recommended_prefix)
+          set(recommended_prefix "${candidate_prefix}")
+        endif()
+      else()
+        set(release_tag "untested")
+      endif()
+      string(APPEND doctor_lines "\n  - ${candidate_prefix} (MLX ${candidate_version}, ${release_tag})")
+    endif()
+  endforeach()
+  if(NOT found_any)
+    string(APPEND doctor_lines "\n  - No local MLX prefixes found in standard locations.")
+    string(APPEND doctor_lines "\n  Fix: build or install a tested MLX release (${MLX_PERF_TESTED_MLX_VERSIONS}) with MLX-C and pass -DMLX_PREFIX=/path/to/prefix.")
+  elseif(recommended_prefix)
+    string(APPEND doctor_lines "\n  Fix: re-run cmake with -DMLX_PREFIX=${recommended_prefix}")
+  else()
+    string(APPEND doctor_lines "\n  Fix: pass one of the prefixes above with -DMLX_PREFIX=<path>, or build a tested MLX release (${MLX_PERF_TESTED_MLX_VERSIONS}).")
+  endif()
+  set(${summary_variable} "${doctor_lines}" PARENT_SCOPE)
+endfunction()
+
 # A set-but-wrong prefix (typo, stale native-cache identity) would otherwise
 # surface much later as a confusing "mlx/mlx.h not found" compile error;
 # failing at configure time names the real cause.
 function(mlx_perf_require_mlx_prefix mlx_prefix)
   if(NOT mlx_prefix)
+    mlx_perf_format_prefix_doctor_summary(doctor_summary)
     message(
       FATAL_ERROR
-        "MLX_PREFIX is required but was not set. Re-run cmake with -DMLX_PREFIX=/path/to/prefix (a prebuilt MLX prefix containing include/ and lib/). It is intentionally not read from the environment."
+        "MLX_PREFIX is required but was not set. Re-run cmake with -DMLX_PREFIX=/path/to/prefix (a prebuilt MLX prefix containing include/ and lib/). It is intentionally not read from the environment.${doctor_summary}"
     )
   endif()
   if(NOT EXISTS "${mlx_prefix}/include/mlx/mlx.h")
+    mlx_perf_format_prefix_doctor_summary(doctor_summary)
     message(
       FATAL_ERROR
-        "MLX_PREFIX='${mlx_prefix}' does not contain include/mlx/mlx.h. Point it at a prebuilt MLX prefix (containing include/ and lib/)."
+        "MLX_PREFIX='${mlx_prefix}' does not contain include/mlx/mlx.h. Point it at a prebuilt MLX prefix (containing include/ and lib/).${doctor_summary}"
     )
   endif()
 endfunction()
@@ -53,9 +111,10 @@ function(mlx_perf_add_mlx_prefix_target target_name mlx_prefix)
   mlx_perf_require_mlx_prefix("${mlx_prefix}")
   mlx_perf_read_mlx_version("${mlx_prefix}" detected_mlx_version)
   if(NOT detected_mlx_version IN_LIST MLX_PERF_TESTED_MLX_VERSIONS)
+    mlx_perf_format_prefix_doctor_summary(doctor_summary)
     message(
       WARNING
-        "MLX ${detected_mlx_version} at ${mlx_prefix} is not a tested release (tested: ${MLX_PERF_TESTED_MLX_VERSIONS}). It may still work; see the README's MLX compatibility section for what the library relies on."
+        "MLX ${detected_mlx_version} at ${mlx_prefix} is not a tested release (tested: ${MLX_PERF_TESTED_MLX_VERSIONS}). It may still work; see the README's MLX compatibility section for what the library relies on.${doctor_summary}"
     )
   else()
     message(STATUS "mlx_perf: MLX ${detected_mlx_version} at ${mlx_prefix}")

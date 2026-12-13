@@ -488,6 +488,24 @@ void mlx_perf_set_console_output(int is_enabled);
  * Safe to call repeatedly. */
 int mlx_perf_install_launch_recorder(void);
 
+/* Summary returned by mlx_perf_doctor (#98). */
+typedef struct mlx_perf_doctor_summary {
+  int candidate_count;
+  int ready_candidate_count;
+  int tested_candidate_count;
+  int has_recommended_prefix;
+} mlx_perf_doctor_summary;
+
+/* Searches standard local directories (plus `extra_search_path` when non-NULL)
+ * for prebuilt MLX prefixes, compares each release against the tested set, and
+ * writes a human-readable report and fix-it list into `report_buffer` (or
+ * prints via console_output when `report_buffer` is NULL) (#98). Never reads
+ * MLX_PREFIX from the environment. */
+int mlx_perf_doctor(const char* extra_search_path,
+                    mlx_perf_doctor_summary* summary_out,
+                    char* report_buffer,
+                    size_t report_buffer_size);
+
 /* The library version, "MAJOR.MINOR.PATCH" (MLX_PERF_VERSION_STRING of the
  * build that produced the library). Compare it with the header's macro to
  * catch a header and an archive from different releases. Static storage. */

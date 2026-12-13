@@ -198,6 +198,10 @@ Enable C++ in your project, `project(my_app LANGUAGES C CXX)`, so CMake links wi
 
 Two different MLX builds are in one binary, for example one from your prefix and one from another dependency. Build everything against the same `MLX_PREFIX`.
 
+### Linker warnings about a newer macOS deployment target
+
+When linking a prebuilt `libmlx.a` compiled against a newer macOS SDK or patch version than your build's target, Apple's linker prints warnings of the form `ld: warning: object file (.../libmlx.a(...)) was built for newer 'macOS' version (...) than being linked (...)`. These warnings are expected and harmless when running on the current macOS release. To silence them, align your deployment target with `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` or rebuild the MLX prefix on your machine. Run `./build/mlx_perf_doctor` to inspect local prefixes and tested MLX releases.
+
 ## Surprising numbers
 
 ### The instrumented duration is much longer than the job duration

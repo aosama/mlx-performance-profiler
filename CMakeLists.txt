@@ -210,6 +210,7 @@ add_library(mlx_perf STATIC
     src/json_writer.cpp
     src/console_output.cpp
     src/mlx_c_interop.cpp
+    src/mlx_prefix_doctor.cpp
     src/c_api_advisor.cpp
     src/c_api_support.cpp
     src/c_api_graph_bridge.cpp
@@ -232,6 +233,9 @@ target_include_directories(mlx_perf
 # attaches it from the consumer's own MLX_PREFIX (see cmake/), so the
 # export never carries this machine's paths.
 target_link_libraries(mlx_perf PUBLIC "$<BUILD_INTERFACE:mlx_perf_mlx>")
+string(JOIN "," MLX_PERF_TESTED_MLX_VERSIONS_CSV ${MLX_PERF_TESTED_MLX_VERSIONS})
+target_compile_definitions(mlx_perf PRIVATE
+    "MLX_PERF_TESTED_MLX_VERSIONS_CSV=\"${MLX_PERF_TESTED_MLX_VERSIONS_CSV}\"")
 mlx_perf_apply_project_settings(mlx_perf)
 
 # Support libraries for the tools and tests; never installed.
@@ -295,6 +299,11 @@ if(MLX_PERF_BUILD_TOOLS)
   add_executable(mlx_perf_diff src/mlx_perf_diff.cpp)
   target_link_libraries(mlx_perf_diff PRIVATE mlx_perf_internal)
   mlx_perf_apply_project_settings(mlx_perf_diff)
+
+  # Setup doctor CLI: discovers local MLX prefixes and prints fix-it hints (#98).
+  add_executable(mlx_perf_doctor src/mlx_perf_doctor.cpp)
+  target_link_libraries(mlx_perf_doctor PRIVATE mlx_perf_internal)
+  mlx_perf_apply_project_settings(mlx_perf_doctor)
 endif()
 
 # Install rules only for a top-level build by default: a project that pulls
