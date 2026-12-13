@@ -69,8 +69,78 @@
     return { microseconds: 0, prefix: "" };
   };
 
+  function lookupInternedString(stringTable, stringIndex) {
+    return typeof stringIndex === "number" && stringIndex >= 0 && stringIndex < stringTable.length
+      ? stringTable[stringIndex] : null;
+  }
+
+  function decodeSkeletonNode(tuple, detailIndex, stringTable) {
+    var launchSummary = Array.isArray(tuple[12]) ? tuple[12] : null;
+    var searchNameIds = launchSummary && Array.isArray(launchSummary[3]) ? launchSummary[3] : [];
+    return {
+      position: tuple[0],
+      label: tuple[1] || "",
+      op_name: lookupInternedString(stringTable, tuple[2]) || "",
+      kernel_name: lookupInternedString(stringTable, tuple[3]),
+      stream_index: tuple[4] || 0,
+      output_bytes: tuple[5] || 0,
+      input_positions: tuple[6] || [],
+      cross_stream_input_positions: tuple[7] || [],
+      classification: lookupInternedString(stringTable, tuple[8]),
+      compute_us: tuple[9],
+      is_compute_gpu_measured: tuple[10] === null || tuple[10] === undefined ? null : Boolean(tuple[10]),
+      serial_duration_us: tuple[11],
+      _launchSummary: launchSummary,
+      _launchSearchNames: searchNameIds.map(function (nameId) {
+        return lookupInternedString(stringTable, nameId) || "";
+      }),
+      _detailIndex: detailIndex,
+      _detailsLoaded: false
+    };
+  }
+
+  // Expands one node's heavy hover payload (shape, dtype, six-slice timing,
+  // kernel launches) from the compact embedded store on first hover/click (#100).
+  graphView.resolveNodeDetails = function (graphModel, position) {
+    var nodeRecord = graphModel.positionToNode[position];
+    if (!nodeRecord || nodeRecord._detailsLoaded || !graphModel._nodeDetailsStore) {
+      return nodeRecord;
+    }
+    var detailTuple = graphModel._nodeDetailsStore[nodeRecord._detailIndex];
+    nodeRecord._detailsLoaded = true;
+    if (!Array.isArray(detailTuple)) { return nodeRecord; }
+    var stringTable = graphModel._stringTable || [];
+    nodeRecord.shape = detailTuple[0] || [];
+    nodeRecord.dtype = lookupInternedString(stringTable, detailTuple[1]) || "";
+    var slices = detailTuple[2];
+    if (Array.isArray(slices) && slices.length >= 7) {
+      nodeRecord.wall_us = slices[0];
+      nodeRecord.wait_on_host_us = slices[1];
+      nodeRecord.wait_on_own_stream_us = slices[2];
+      nodeRecord.wait_on_other_stream_us = slices[3];
+      nodeRecord.gpu_scheduling_us = slices[4];
+      nodeRecord.compute_us = slices[5];
+      nodeRecord.result_latency_us = slices[6];
+    }
+    var launches = detailTuple[3];
+    nodeRecord.kernel_dispatches = Array.isArray(launches) ? launches.map(function (launchTuple) {
+      return {
+        kernel_function_name: lookupInternedString(stringTable, launchTuple[0]),
+        threadgroup_count: launchTuple[1],
+        threadgroup_thread_count: launchTuple[2]
+      };
+    }) : [];
+    return nodeRecord;
+  };
+
   graphView.buildGraphModel = function (measurementDocument) {
-    var nodeRecords = measurementDocument.nodes || [];
+    var isEmbedded = measurementDocument && measurementDocument.format === "embedded_v1";
+    var stringTable = isEmbedded ? (measurementDocument.strings || []) : null;
+    var nodeRecords = isEmbedded
+      ? (measurementDocument.nodes || []).map(function (tuple, detailIndex) {
+          return decodeSkeletonNode(tuple, detailIndex, stringTable);
+        })
+      : (measurementDocument.nodes || []);
     var stageRecords = measurementDocument.stages || [];
     var positionToNode = {};
     var nodeToStage = {};
@@ -85,9 +155,15 @@
       stageRecords: stageRecords,
       positionToNode: positionToNode,
       nodeToStage: nodeToStage,
+      hoverPayloadsOmitted: Boolean(isEmbedded && measurementDocument.hover_payloads_omitted),
+      _stringTable: stringTable,
+      _nodeDetailsStore: isEmbedded && Array.isArray(measurementDocument.node_details)
+        ? measurementDocument.node_details : null,
       // 0 when unknown: occupancy is then never claimed.
-      gpuCoreCount: (measurementDocument.job && measurementDocument.job.gpu &&
-                     measurementDocument.job.gpu.core_count) || 0
+      gpuCoreCount: isEmbedded
+        ? (measurementDocument.gpu_core_count || 0)
+        : ((measurementDocument.job && measurementDocument.job.gpu &&
+            measurementDocument.job.gpu.core_count) || 0)
     };
   };
 
@@ -95,10 +171,22 @@
   // none. A threadgroup runs on one GPU core, so the launch with the fewest
   // threadgroups bounds how many cores the node can keep busy.
   graphView.describeNodeLaunches = function (nodeRecord, gpuCoreCount) {
+    var isCoreCountKnown = gpuCoreCount > 0;
+    if (Array.isArray(nodeRecord._launchSummary)) {
+      var launchCount = nodeRecord._launchSummary[0];
+      var fewestFromSummary = nodeRecord._launchSummary[1];
+      if (!launchCount) { return null; }
+      return {
+        launchCount: launchCount,
+        fewestThreadgroups: fewestFromSummary,
+        lowestCoverage: isCoreCountKnown ? Math.min(1, fewestFromSummary / gpuCoreCount) : -1,
+        coresWithWork: isCoreCountKnown ? Math.min(fewestFromSummary, gpuCoreCount) : null,
+        underfillingLaunchCount: isCoreCountKnown ? (nodeRecord._launchSummary[2] || 0) : 0
+      };
+    }
     var launches = nodeRecord.kernel_dispatches || [];
     if (launches.length === 0) { return null; }
     var fewestThreadgroups = Math.min.apply(null, launches.map(function (launch) { return launch.threadgroup_count; }));
-    var isCoreCountKnown = gpuCoreCount > 0;
     return {
       launchCount: launches.length,
       fewestThreadgroups: fewestThreadgroups,
@@ -111,6 +199,9 @@
   };
 
   function launchSearchText(nodeRecord) {
+    if (Array.isArray(nodeRecord._launchSearchNames)) {
+      return nodeRecord._launchSearchNames.join(" ");
+    }
     return (nodeRecord.kernel_dispatches || []).map(function (launch) { return launch.kernel_function_name || ""; }).join(" ");
   }
 

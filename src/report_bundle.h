@@ -17,6 +17,9 @@ struct ReportBundleRequest {
   // Writes <base>.html and <base>.json (the comparison), and
   // <base>_<variant>.html and .json per variant.
   std::string file_base;
+  // When true, drop per-node hover payloads from embedded HTML graph stores
+  // while keeping stages, timelines, and verdicts intact (#100).
+  bool compact_report = false;
 };
 
 // Returns false, writing nothing, when the two variant names are equal

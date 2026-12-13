@@ -17,4 +17,8 @@ namespace mlx_perf {
 // quotes, backslashes and control characters escaped.
 std::string write_json(const JsonValue& document);
 
+// Same deterministic JSON representation without indentation or extra
+// whitespace, for payloads embedded inside single-file HTML reports (#100).
+std::string write_compact_json(const JsonValue& document);
+
 } // namespace mlx_perf

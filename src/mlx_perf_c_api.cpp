@@ -5,6 +5,7 @@
 #include "c_api_support.h"
 #include "console_output.h"
 #include "dispatch_recorder.h"
+#include "embedded_graph_document.h"
 #include "graph_build_timer.h"
 #include "graph_model.h"
 #include "json_writer.h"
@@ -120,14 +121,19 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
       variant_measurement.gpu_timeline, variant_measurement.serial_telemetry,
       variant_measurement.job_totals, variant_measurement.machine_ceilings,
       variant_measurement.graph_build_passes, variant_measurement.unsplit_submission_record};
+  const JsonValue measurement_document = build_measurement_document(variant_measurement);
+  const std::string embedded_graph_json =
+      write_embedded_graph_document(measurement_document, {parsed_options.compact_report != 0});
   const ReportPaths report_paths =
-      write_report(report_inputs, write_json(build_measurement_document(variant_measurement)),
-                   output_directory, report_file_base);
+      write_report(report_inputs, embedded_graph_json, output_directory, report_file_base);
   if (!report_paths.is_written) {
     throw std::runtime_error("cannot write the report into " +
                              std::string(output_directory));
   }
-  write_measurements_or_throw(variant_measurement, output_directory, report_file_base);
+  if (write_json_file(measurement_document, output_directory, report_file_base).empty()) {
+    throw std::runtime_error("cannot write the measurements into " +
+                             std::string(output_directory));
+  }
   publish_profile_advisor_results(variant_measurement, parsed_options);
   if (summary != nullptr) {
     fill_summary(variant_measurement, *summary);
@@ -253,7 +259,8 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
                    pair_options);
   prepend_build_passes(baseline_discovery, paired_measurement.baseline);
   prepend_build_passes(candidate_discovery, paired_measurement.candidate);
-  if (!write_report_bundle({report_title, output_directory, report_file_base},
+  if (!write_report_bundle({report_title, output_directory, report_file_base,
+                            parsed_options.compact_report != 0},
                            paired_measurement)) {
     throw std::runtime_error("cannot write the comparison into " +
                              std::string(output_directory));

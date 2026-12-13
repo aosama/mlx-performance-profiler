@@ -226,3 +226,39 @@ test("should_parse_deduplicate_and_filter_advisor_node_position_lists", () => {
   assert.deepEqual(graphView.parseNodePositionList(""), []);
   assert.deepEqual(graphView.parseNodePositionList(null), []);
 });
+
+test("should_decode_embedded_v1_skeleton_and_lazily_expand_node_details_on_demand", () => {
+  const embeddedDoc = {
+    format: "embedded_v1",
+    variant_name: "large",
+    granularity: "per_node",
+    gpu_core_count: 16,
+    strings: ["Matmul", "compute", "float16", "qmv_fast_f16"],
+    stages: [],
+    nodes: [
+      [0, "n0", 0, -1, 0, 4096, [], [], 1, 25.0, 1, 20.0, [1, 4, 1, [3]]],
+    ],
+    node_details: [
+      [[1, 2048], 2, [30.0, 1.0, 2.0, 0.0, 1.0, 25.0, 1.0], [[3, 4, 32]]],
+    ],
+  };
+  const graphModel = graphView.buildGraphModel(embeddedDoc);
+  assert.equal(graphModel.gpuCoreCount, 16);
+  assert.equal(graphModel.hoverPayloadsOmitted, false);
+  // Before hover/click, heavy detail fields have not been expanded yet.
+  assert.equal(graphModel.positionToNode[0]._detailsLoaded, false);
+  assert.equal(graphModel.positionToNode[0].shape, undefined);
+  // Canvas elements still see occupancy warning and kernel search text.
+  const elements = graphView.buildNodeElements(graphModel, null);
+  assert.equal(elements.length, 1);
+  assert.equal(elements[0].data.cannotFillGpu, true);
+  assert.match(elements[0].data.caption, /⚠ 4 of 16 cores/);
+  assert.match(elements[0].data.searchText, /qmv_fast_f16/);
+  // Lazy expansion fills shape, dtype, slices, and kernel dispatches.
+  const resolved = graphView.resolveNodeDetails(graphModel, 0);
+  assert.equal(resolved._detailsLoaded, true);
+  assert.deepEqual(resolved.shape, [1, 2048]);
+  assert.equal(resolved.dtype, "float16");
+  assert.equal(resolved.wall_us, 30.0);
+  assert.equal(resolved.kernel_dispatches[0].kernel_function_name, "qmv_fast_f16");
+});
