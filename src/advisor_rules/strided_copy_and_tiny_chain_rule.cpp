@@ -15,7 +15,8 @@ constexpr std::uint64_t MIN_STRIDED_CONSUMER_BYTES = 256ULL * 1024ULL;
 constexpr double MIN_HIDDEN_COPY_COST_MICROSECONDS = 20.0;
 constexpr std::size_t MIN_OVERHEAD_CHAIN_LENGTH = 3;
 constexpr std::size_t SMALL_OP_MAX_OUTPUT_BYTES = 4ULL * 1024ULL * 1024ULL;
-constexpr double MIN_CHAIN_OVERHEAD_MICROSECONDS = 25.0;
+// Minimum recoverable inter-kernel gap across the chain's N - 1 internal edges.
+constexpr double MIN_CHAIN_INTERNAL_GAP_MICROSECONDS = 20.0;
 
 const std::set<std::string_view> HEAVYWEIGHT_OPS = {
     "Matmul", "MatMul", "AddMM", "QuantizedMatmul", "GatherMM", "GatherQMM",
@@ -137,6 +138,60 @@ void evaluate_non_contiguous_inputs(const PlanAdvisorContext& advisor_context,
   }
 }
 
+// Measures only the uncovered GPU dispatch gap between two consecutive chain
+// nodes, never queue wait accumulated behind an unrelated heavy predecessor.
+double compute_internal_edge_gap_microseconds(const PlanAdvisorContext& advisor_context,
+                                              int producer_position,
+                                              int consumer_position) {
+  const NodeTimeline& producer = advisor_context.gpu_timeline.nodes[producer_position];
+  const NodeTimeline& consumer = advisor_context.gpu_timeline.nodes[consumer_position];
+  const double consumer_scheduler_delay_us =
+      std::max(0.0, consumer.breakdown.scheduler_delay_microseconds);
+  if (producer.timestamps.has_gpu_window && consumer.timestamps.has_gpu_window) {
+    const double raw_gap_us = std::max(
+        0.0,
+        consumer.timestamps.gpu_started_microseconds -
+            producer.timestamps.gpu_finished_microseconds);
+    // If another unrelated kernel ran between producer and consumer on this
+    // stream, raw_gap_us includes that kernel's compute; bound by scheduler delay.
+    if (consumer.previous_on_stream_position >= 0 &&
+        consumer.previous_on_stream_position != producer_position) {
+      return std::min(raw_gap_us, consumer_scheduler_delay_us);
+    }
+    return raw_gap_us;
+  }
+  return consumer_scheduler_delay_us;
+}
+
+double compute_node_dispatch_overhead_microseconds(const PlanAdvisorContext& advisor_context,
+                                                   int node_position) {
+  const auto& timeline_nodes = advisor_context.gpu_timeline.nodes;
+  const NodeTimeline& node_timeline = timeline_nodes[node_position];
+  double max_dispatch_gap_us = std::max(0.0, node_timeline.breakdown.scheduler_delay_microseconds);
+  const int node_stream = node_timeline.node->stream_index;
+  for (const int input_position : node_timeline.input_positions) {
+    if (input_position >= 0 &&
+        static_cast<std::size_t>(input_position) < timeline_nodes.size() &&
+        timeline_nodes[input_position].node != nullptr &&
+        timeline_nodes[input_position].node->stream_index == node_stream) {
+      max_dispatch_gap_us = std::max(
+          max_dispatch_gap_us,
+          compute_internal_edge_gap_microseconds(advisor_context, input_position, node_position));
+    }
+  }
+  // A chain head queued behind a heavy predecessor may start with zero delay of
+  // its own while still creating a dispatch gap to its immediate same-stream consumer.
+  for (const int consumer_position : advisor_context.node_position_to_consumers[node_position]) {
+    if (timeline_nodes[consumer_position].node != nullptr &&
+        timeline_nodes[consumer_position].node->stream_index == node_stream) {
+      max_dispatch_gap_us = std::max(
+          max_dispatch_gap_us,
+          compute_internal_edge_gap_microseconds(advisor_context, node_position, consumer_position));
+    }
+  }
+  return max_dispatch_gap_us;
+}
+
 bool is_tiny_chain_node(const PlanAdvisorContext& advisor_context, int node_position) {
   const GraphNode* graph_node = advisor_context.gpu_timeline.nodes[node_position].node;
   if (graph_node == nullptr || HEAVYWEIGHT_OPS.contains(graph_node->op_name) ||
@@ -144,13 +199,12 @@ bool is_tiny_chain_node(const PlanAdvisorContext& advisor_context, int node_posi
       graph_node->output_bytes > SMALL_OP_MAX_OUTPUT_BYTES) {
     return false;
   }
-  const LatencyBreakdown& breakdown = advisor_context.gpu_timeline.nodes[node_position].breakdown;
-  const double overhead_us =
-      breakdown.scheduler_delay_microseconds + breakdown.wait_on_gpu_microseconds;
-  // Require each chain member's own launch/queue overhead to exceed its compute
-  // so a compute-dominated neighbor never swallows a launch-dominated tail.
-  return overhead_us > 0.0 &&
-         overhead_us > advisor_context.node_position_to_cost_microseconds[node_position];
+  // Exclude stream-queue wait behind unrelated predecessors: require the node's
+  // own dispatch gap (not wait_on_gpu) to exceed its compute cost.
+  const double dispatch_overhead_us =
+      compute_node_dispatch_overhead_microseconds(advisor_context, node_position);
+  return dispatch_overhead_us > 0.0 &&
+         dispatch_overhead_us > advisor_context.node_position_to_cost_microseconds[node_position];
 }
 
 int find_next_tiny_chain_consumer(const PlanAdvisorContext& advisor_context,
@@ -171,36 +225,77 @@ int find_next_tiny_chain_consumer(const PlanAdvisorContext& advisor_context,
   return next_consumer;
 }
 
+struct TinyChainMetrics {
+  double sum_compute_us = 0.0;
+  double sum_internal_gap_us = 0.0;
+  std::uint64_t intermediate_traffic_bytes = 0;
+  double recoverable_us = 0.0;
+};
+
+TinyChainMetrics compute_tiny_chain_metrics(const PlanAdvisorContext& advisor_context,
+                                            const std::vector<int>& chain_positions) {
+  const auto& timeline_nodes = advisor_context.gpu_timeline.nodes;
+  TinyChainMetrics metrics;
+  for (std::size_t chain_index = 0; chain_index < chain_positions.size(); ++chain_index) {
+    const int position = chain_positions[chain_index];
+    metrics.sum_compute_us += advisor_context.node_position_to_cost_microseconds[position];
+    if (chain_index + 1 < chain_positions.size()) {
+      const int next_position = chain_positions[chain_index + 1];
+      metrics.sum_internal_gap_us +=
+          compute_internal_edge_gap_microseconds(advisor_context, position, next_position);
+      if (advisor_context.node_position_to_consumers[position].size() == 1) {
+        metrics.intermediate_traffic_bytes +=
+            2ULL * static_cast<std::uint64_t>(timeline_nodes[position].node->output_bytes);
+      }
+    }
+  }
+  double bandwidth_saved_us = 0.0;
+  if (advisor_context.machine_ceilings.is_measured &&
+      advisor_context.machine_ceilings.memory_read_bytes_per_second > 0.0) {
+    bandwidth_saved_us =
+        static_cast<double>(metrics.intermediate_traffic_bytes) /
+        advisor_context.machine_ceilings.memory_read_bytes_per_second * 1e6;
+    // Eliminated intermediate memory traffic cannot save more compute time than
+    // the chain itself spent executing on the GPU (including 0 µs chains).
+    bandwidth_saved_us = std::min(bandwidth_saved_us, std::max(0.0, metrics.sum_compute_us));
+  }
+  metrics.recoverable_us = metrics.sum_internal_gap_us + bandwidth_saved_us;
+  return metrics;
+}
+
 AdvisorFinding build_tiny_chain_finding(const PlanAdvisorContext& advisor_context,
                                         const std::vector<int>& chain_positions,
-                                        double sum_compute_us,
-                                        double sum_overhead_us) {
+                                        const TinyChainMetrics& metrics) {
   const auto& timeline_nodes = advisor_context.gpu_timeline.nodes;
-  const double recoverable_us = sum_overhead_us *
-      (static_cast<double>(chain_positions.size() - 1) /
-       static_cast<double>(chain_positions.size()));
+  const std::size_t internal_transitions = chain_positions.size() - 1;
   AdvisorFinding finding;
   finding.rule_id = "tiny_kernel_fusion_chain";
   finding.category = "kernel_fusion";
   finding.severity = classify_savings_severity(
-      recoverable_us, advisor_context.total_reference_microseconds, 0);
+      metrics.recoverable_us, advisor_context.total_reference_microseconds,
+      metrics.intermediate_traffic_bytes);
   finding.title = "Launch-overhead-dominated chain of " +
                   std::to_string(chain_positions.size()) + " tiny ops (" +
                   timeline_nodes[chain_positions.front()].node->label + ".." +
                   timeline_nodes[chain_positions.back()].node->label + ")";
-  finding.summary = "Chain spends " + format_microseconds(sum_overhead_us) +
-                    " in GPU scheduling + stream queue wait versus only " +
-                    format_microseconds(sum_compute_us) + " in GPU compute across " +
+  finding.summary = "Chain loses " + format_microseconds(metrics.sum_internal_gap_us) +
+                    " in inter-kernel GPU dispatch gaps across " +
+                    std::to_string(internal_transitions) +
+                    " internal transitions versus only " +
+                    format_microseconds(metrics.sum_compute_us) + " in GPU compute across " +
                     std::to_string(chain_positions.size()) + " launches.";
   finding.recommendation = "Fuse this tiny sequential chain with mlx::core::compile or a single "
                            "custom fused kernel to eliminate " +
-                           std::to_string(chain_positions.size() - 1) + " command dispatches.";
+                           std::to_string(internal_transitions) + " command dispatches.";
   finding.node_positions = chain_positions;
-  finding.estimated_savings_microseconds = recoverable_us;
+  finding.estimated_savings_microseconds = metrics.recoverable_us;
+  finding.estimated_savings_bytes = metrics.intermediate_traffic_bytes;
   finding.evidence = {
       {"chain_length", std::to_string(chain_positions.size())},
-      {"sum_compute_us", format_microseconds(sum_compute_us)},
-      {"sum_overhead_us", format_microseconds(sum_overhead_us)},
+      {"internal_gap_us", format_microseconds(metrics.sum_internal_gap_us)},
+      {"intermediate_traffic_bytes", std::to_string(metrics.intermediate_traffic_bytes)},
+      {"sum_compute_us", format_microseconds(metrics.sum_compute_us)},
+      {"sum_overhead_us", format_microseconds(metrics.sum_internal_gap_us)},
   };
   return finding;
 }
@@ -230,17 +325,10 @@ void evaluate_launch_overhead_chains(const PlanAdvisorContext& advisor_context,
     if (chain_positions.size() < MIN_OVERHEAD_CHAIN_LENGTH) {
       continue;
     }
-    double sum_compute_us = 0.0;
-    double sum_overhead_us = 0.0;
-    for (const int position : chain_positions) {
-      const LatencyBreakdown& breakdown = timeline_nodes[position].breakdown;
-      sum_compute_us += advisor_context.node_position_to_cost_microseconds[position];
-      sum_overhead_us +=
-          breakdown.scheduler_delay_microseconds + breakdown.wait_on_gpu_microseconds;
-    }
-    if (sum_overhead_us > sum_compute_us && sum_overhead_us >= MIN_CHAIN_OVERHEAD_MICROSECONDS) {
-      findings.push_back(build_tiny_chain_finding(
-          advisor_context, chain_positions, sum_compute_us, sum_overhead_us));
+    const TinyChainMetrics metrics = compute_tiny_chain_metrics(advisor_context, chain_positions);
+    if (metrics.sum_internal_gap_us > metrics.sum_compute_us &&
+        metrics.sum_internal_gap_us >= MIN_CHAIN_INTERNAL_GAP_MICROSECONDS) {
+      findings.push_back(build_tiny_chain_finding(advisor_context, chain_positions, metrics));
     }
   }
 }

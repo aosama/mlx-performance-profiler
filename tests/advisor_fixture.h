@@ -43,6 +43,10 @@ struct SyntheticNodeSpec {
   std::size_t primary_input_bytes = 0;
   double wait_on_gpu_us = 0.0;
   std::uint64_t max_threads_per_threadgroup = 0;
+  bool has_gpu_window = false;
+  double gpu_started_us = 0.0;
+  double gpu_finished_us = 0.0;
+  int previous_on_stream_position = -1;
 };
 
 inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
@@ -71,6 +75,10 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
 
   NodeTimeline timeline_node;
   timeline_node.input_positions = spec.input_positions;
+  timeline_node.previous_on_stream_position = spec.previous_on_stream_position;
+  timeline_node.timestamps.has_gpu_window = spec.has_gpu_window;
+  timeline_node.timestamps.gpu_started_microseconds = spec.gpu_started_us;
+  timeline_node.timestamps.gpu_finished_microseconds = spec.gpu_finished_us;
   timeline_node.breakdown.compute_microseconds = spec.compute_us;
   timeline_node.breakdown.scheduler_delay_microseconds = spec.scheduler_delay_us;
   timeline_node.breakdown.wait_on_gpu_microseconds = spec.wait_on_gpu_us;
