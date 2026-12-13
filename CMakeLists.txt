@@ -269,6 +269,7 @@ if(MLX_PERF_BUILD_TOOLS OR MLX_PERF_BUILD_TESTS)
       src/qwen35/qwen35_generation.cpp
       src/qwen35/token_text.cpp
       src/qwen35/qwen35_decode_job.cpp
+      src/qwen35/qwen35_generation_job.cpp
       src/qwen35/qwen35_layer_stages.cpp)
   target_link_libraries(mlx_perf_qwen35 PUBLIC mlx_perf_internal)
   mlx_perf_apply_project_settings(mlx_perf_qwen35)
