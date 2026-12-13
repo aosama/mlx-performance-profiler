@@ -1,8 +1,8 @@
 #include "text_format.h"
 
 #include <cctype>
-
 #include <cstdio>
+#include <string_view>
 
 namespace mlx_perf {
 namespace {
@@ -169,6 +169,54 @@ bool are_equal_ignoring_case(const std::string& first_name, const std::string& s
     }
   }
   return true;
+}
+
+std::string normalize_custom_kernel_name(const std::string& raw_name) {
+  constexpr std::string_view CUSTOM_PREFIX = "custom_kernel_";
+  if (raw_name.rfind(CUSTOM_PREFIX, 0) != 0 || raw_name.size() <= CUSTOM_PREFIX.size()) {
+    return raw_name;
+  }
+  std::string_view stem(raw_name);
+  stem.remove_prefix(CUSTOM_PREFIX.size());
+
+  // MLX appends template dtype and constant parameters after the kernel's
+  // base name; trim at the first dtype specialization token.
+  static constexpr std::string_view DTYPE_MARKERS[] = {
+      "_bfloat16_t", "_float16_t", "_float32_t", "_float_", "_uint32_t",
+      "_int32_t",    "_uint16_t",  "_int16_t",   "_uint64_t", "_int64_t",
+      "_uint8_t",    "_int8_t",    "_half_",     "_bool_",
+  };
+  std::size_t trim_at = std::string_view::npos;
+  for (const std::string_view marker : DTYPE_MARKERS) {
+    const std::size_t found_at = stem.find(marker);
+    if (found_at != std::string_view::npos && found_at < trim_at) {
+      trim_at = found_at;
+    }
+  }
+  if (trim_at != std::string_view::npos) {
+    stem = stem.substr(0, trim_at);
+    // Drop pure-numeric template-dimension tokens right before the dtype list
+    // (e.g. `_512_2048_32_8`), while preserving mixed tokens like `4bit` or `qwen35`.
+    while (!stem.empty()) {
+      const std::size_t last_underscore = stem.rfind('_');
+      if (last_underscore == std::string_view::npos || last_underscore == 0) {
+        break;
+      }
+      const std::string_view trailing_token = stem.substr(last_underscore + 1);
+      bool all_digits = !trailing_token.empty();
+      for (const char digit_char : trailing_token) {
+        if (!std::isdigit(static_cast<unsigned char>(digit_char))) {
+          all_digits = false;
+          break;
+        }
+      }
+      if (!all_digits) {
+        break;
+      }
+      stem = stem.substr(0, last_underscore);
+    }
+  }
+  return stem.empty() ? raw_name : std::string(stem);
 }
 
 } // namespace mlx_perf

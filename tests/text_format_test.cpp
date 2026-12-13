@@ -112,6 +112,24 @@ void should_format_zero_operations_and_rates() {
   EXPECT_TRUE(format_operations_per_second(0.0) == "0.0 GFLOP/s");
 }
 
+void should_normalize_mangled_custom_kernel_names_and_leave_builtins_alone() {
+  EXPECT_TRUE(
+      normalize_custom_kernel_name(
+          "custom_kernel_astro_family_qwen35_gated_delta_sequence_bfloat16_t_float_128_128_16_32_bfloat16_t") ==
+      "astro_family_qwen35_gated_delta_sequence");
+  EXPECT_TRUE(
+      normalize_custom_kernel_name(
+          "custom_kernel_astro_primitive_sorted_expert_gate_up_swiglu_4bit_token_rows_512_2048_32_8_bfloat16_t") ==
+      "astro_primitive_sorted_expert_gate_up_swiglu_4bit_token_rows");
+  EXPECT_TRUE(
+      normalize_custom_kernel_name(
+          "custom_kernel_astro_family_qwen35_topk_block_indices_512_1024_float_int32_tc_uint32_t") ==
+      "astro_family_qwen35_topk_block_indices");
+  EXPECT_TRUE(normalize_custom_kernel_name("custom_kernel_my_kernel_v2") == "my_kernel_v2");
+  EXPECT_TRUE(normalize_custom_kernel_name("QuantizedMatmul") == "QuantizedMatmul");
+  EXPECT_TRUE(normalize_custom_kernel_name("custom_kernel_") == "custom_kernel_");
+}
+
 int main() {
   return test_harness::run_all({
       TEST_CASE(should_format_sub_millisecond_durations_in_microseconds),
@@ -131,5 +149,6 @@ int main() {
       TEST_CASE(should_format_operation_counts_and_rates),
       TEST_CASE(should_switch_operation_units_exactly_at_each_thousand),
       TEST_CASE(should_format_zero_operations_and_rates),
+      TEST_CASE(should_normalize_mangled_custom_kernel_names_and_leave_builtins_alone),
   });
 }

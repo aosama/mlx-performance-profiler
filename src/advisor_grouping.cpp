@@ -1,5 +1,7 @@
 #include "advisor_grouping.h"
 
+#include "text_format.h"
+
 #include <algorithm>
 #include <array>
 #include <map>
@@ -37,7 +39,7 @@ bool is_better_representative(const AdvisorFinding& candidate, const AdvisorFind
 
 std::string node_family_label(const GraphNode& graph_node) {
   if (!graph_node.kernel_name.empty()) {
-    return graph_node.kernel_name;
+    return normalize_custom_kernel_name(graph_node.kernel_name);
   }
   return graph_node.op_name.empty() ? graph_node.label : graph_node.op_name;
 }
@@ -127,14 +129,14 @@ bool ranks_ahead_of(const GroupedAdvisorFinding& left, const GroupedAdvisorFindi
 std::string derive_finding_kernel_family(const AdvisorFinding& finding,
                                          const GpuTimeline* gpu_timeline) {
   if (!finding.kernel_family.empty()) {
-    return finding.kernel_family;
+    return normalize_custom_kernel_name(finding.kernel_family);
   }
   constexpr std::array<const char*, 4> EVIDENCE_FAMILY_KEYS = {
       "kernel_family", "kernel_name", "op_name", "gemm_op"};
   for (const char* evidence_key : EVIDENCE_FAMILY_KEYS) {
     const auto entry = finding.evidence.find(evidence_key);
     if (entry != finding.evidence.end() && !entry->second.empty()) {
-      return entry->second;
+      return normalize_custom_kernel_name(entry->second);
     }
   }
   if (gpu_timeline != nullptr && !finding.node_positions.empty()) {
