@@ -66,6 +66,23 @@ int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_
 
 Same as `mlx_perf_profile_to_measurements`, with explicit options (`options` may be `NULL` for the defaults).
 
+### mlx_perf_last_advisor_summary
+
+```c
+int mlx_perf_last_advisor_summary(mlx_perf_advisor_summary* summary_out);
+```
+
+Populates `summary_out` with aggregate Plan Advisor counts (`advisor_finding_count`, `grouped_finding_count`, `high_impact_finding_count`, `warning_finding_count`, `info_finding_count`) from the calling thread's most recent profile run (zeroed before any profile runs on that thread). Returns non-zero if `summary_out` is `NULL`.
+
+### mlx_perf_last_advisor_finding
+
+```c
+int mlx_perf_last_advisor_finding(size_t finding_index,
+                                  mlx_perf_advisor_finding* finding_out);
+```
+
+Populates `finding_out` with a read-only view of the `finding_index`-th ranked Plan Advisor finding from the calling thread's most recent profile run. Returned UTF-8 string pointers remain valid until the next profile call on the same thread and must not be freed by the caller. Returns non-zero when `finding_out` is `NULL` or `finding_index` is out of range.
+
 ### mlx_perf_compare_to_report
 
 ```c
@@ -92,6 +109,23 @@ int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_
 ```
 
 Same as `mlx_perf_profile_to_measurements`, with explicit options (`options` may be `NULL` for the defaults).
+
+### mlx_perf_last_advisor_summary
+
+```c
+int mlx_perf_last_advisor_summary(mlx_perf_advisor_summary* summary_out);
+```
+
+Populates `summary_out` with aggregate Plan Advisor counts (`advisor_finding_count`, `grouped_finding_count`, `high_impact_finding_count`, `warning_finding_count`, `info_finding_count`) from the calling thread's most recent profile run (zeroed before any profile runs on that thread). Returns non-zero if `summary_out` is `NULL`.
+
+### mlx_perf_last_advisor_finding
+
+```c
+int mlx_perf_last_advisor_finding(size_t finding_index,
+                                  mlx_perf_advisor_finding* finding_out);
+```
+
+Populates `finding_out` with a read-only view of the `finding_index`-th ranked Plan Advisor finding from the calling thread's most recent profile run. Returned UTF-8 string pointers remain valid until the next profile call on the same thread and must not be freed by the caller. Returns non-zero when `finding_out` is `NULL` or `finding_index` is out of range.
 
 ### mlx_perf_compare_to_report_with_options
 
@@ -423,10 +457,57 @@ typedef struct mlx_perf_profile_options {
   void* kernel_work_callback_payload;
   int cold_memory;
   mlx_perf_build_graph_for_round_fn build_graph_for_round;
+  mlx_perf_advisor_finding_fn advisor_finding_callback;
+  void* advisor_finding_callback_payload;
+  mlx_perf_advisor_summary* advisor_summary_out;
 } mlx_perf_profile_options;
 ```
 
-Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`. Non-zero `cold_memory` runs an untimed >SLC memory sweep before each timed round and before the timeline pass; `build_graph_for_round`, when non-`NULL`, receives the round index.
+Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`. Non-zero `cold_memory` runs an untimed >SLC memory sweep before each timed round and before the timeline pass; `build_graph_for_round`, when non-`NULL`, receives the round index; `advisor_finding_callback` and `advisor_summary_out`, when non-`NULL`, receive the in-memory Plan Advisor results without reparsing the JSON file.
+
+### mlx_perf_advisor_finding
+
+```c
+typedef struct mlx_perf_advisor_finding {
+  const char* rule_id;
+  const char* category;
+  const char* kernel_family;
+  int severity;
+  double estimated_savings_us;
+  uint64_t estimated_savings_bytes;
+  const char* title;
+  const char* summary;
+  const char* recommendation;
+  size_t node_count;
+  int grouped;
+  size_t group_size;
+} mlx_perf_advisor_finding;
+```
+
+Read-only view of one Plan Advisor finding returned by `mlx_perf_last_advisor_finding` or passed to `mlx_perf_advisor_finding_fn`. `severity` is one of the `MLX_PERF_ADVISOR_SEVERITY_*` constants.
+
+### mlx_perf_advisor_summary
+
+```c
+typedef struct mlx_perf_advisor_summary {
+  size_t advisor_finding_count;
+  size_t grouped_finding_count;
+  size_t high_impact_finding_count;
+  size_t warning_finding_count;
+  size_t info_finding_count;
+} mlx_perf_advisor_summary;
+```
+
+Aggregate Plan Advisor finding counts for a profile run.
+
+### mlx_perf_advisor_finding_fn
+
+```c
+typedef void (*mlx_perf_advisor_finding_fn)(const mlx_perf_advisor_finding* finding,
+                                            void* callback_payload);
+```
+
+Optional callback invoked once per ranked Plan Advisor finding during profiling.
 
 ### mlx_perf_compare_options
 
@@ -764,6 +845,18 @@ enum {
 ```
 
 The value of `mlx_perf_metric_comparison.verdict`. Lower time is better. `MLX_PERF_VERDICT_CANDIDATE_FASTER` only when the whole interval for the median per-round difference lies below zero (the candidate won at least 10 of 12 rounds); `MLX_PERF_VERDICT_CANDIDATE_SLOWER` when it lies above; otherwise `MLX_PERF_VERDICT_WITHIN_SPREAD`, which means no result. Two identical variants are called different less than 4% of the time per metric.
+
+### Advisor severities
+
+```c
+enum {
+  MLX_PERF_ADVISOR_SEVERITY_INFO = 0,
+  MLX_PERF_ADVISOR_SEVERITY_WARNING = 1,
+  MLX_PERF_ADVISOR_SEVERITY_HIGH_IMPACT = 2
+};
+```
+
+The value of `mlx_perf_advisor_finding.severity`.
 
 ### Version macros
 

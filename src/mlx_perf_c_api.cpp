@@ -1,5 +1,6 @@
 #include "mlx_perf/mlx_perf_c_api.h"
 
+#include "c_api_advisor.h"
 #include "c_api_graph_bridge.h"
 #include "c_api_support.h"
 #include "console_output.h"
@@ -11,6 +12,7 @@
 #include "measurement_file.h"
 #include "measurement_session.h"
 #include "paired_measurement.h"
+#include "plan_advisor.h"
 #include "report_bundle.h"
 #include "report_writer.h"
 #include "text_format.h"
@@ -82,11 +84,24 @@ void write_measurements_or_throw(const VariantMeasurement& variant_measurement,
   }
 }
 
+void publish_profile_advisor_results(const VariantMeasurement& variant_measurement,
+                                     const mlx_perf_profile_options& parsed_options) {
+  const std::vector<AdvisorFinding> advisor_findings = analyze_measurement_plan(
+      variant_measurement.timeline_graph, variant_measurement.gpu_timeline,
+      variant_measurement.serial_telemetry, variant_measurement.job_totals,
+      variant_measurement.machine_ceilings, variant_measurement.graph_build_passes,
+      variant_measurement.unsplit_submission_record);
+  publish_last_advisor_findings(
+      advisor_findings, &variant_measurement.gpu_timeline, parsed_options.advisor_summary_out,
+      parsed_options.advisor_finding_callback, parsed_options.advisor_finding_callback_payload);
+}
+
 void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payload,
                        const char* variant_name, const char* report_title,
                        const char* output_directory, const char* report_file_base,
                        const mlx_perf_profile_options* options,
                        mlx_perf_job_summary* summary, const char* entry_point_name) {
+  clear_last_advisor_findings();
   require_strings({variant_name, report_title, output_directory, report_file_base},
                   entry_point_name);
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
@@ -110,6 +125,7 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
                              std::string(output_directory));
   }
   write_measurements_or_throw(variant_measurement, output_directory, report_file_base);
+  publish_profile_advisor_results(variant_measurement, parsed_options);
   if (summary != nullptr) {
     fill_summary(variant_measurement, *summary);
   }
@@ -120,6 +136,7 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
                              const char* measurements_file_base,
                              const mlx_perf_profile_options* options,
                              mlx_perf_job_summary* summary, const char* entry_point_name) {
+  clear_last_advisor_findings();
   require_strings({variant_name, output_directory, measurements_file_base}, entry_point_name);
   const mlx_perf_profile_options parsed_options = read_c_options(options, entry_point_name);
   require_graph_builder(build_graph, parsed_options.build_graph_for_round, entry_point_name);
@@ -130,6 +147,7 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
       build_graph, builder_payload, variant_name, timeline_options,
       parsed_options.build_graph_for_round);
   write_measurements_or_throw(variant_measurement, output_directory, measurements_file_base);
+  publish_profile_advisor_results(variant_measurement, parsed_options);
   if (summary != nullptr) {
     fill_summary(variant_measurement, *summary);
   }
@@ -326,6 +344,33 @@ extern "C" int mlx_perf_compare_to_report_with_options(
   try {
     compare_to_report(baseline, candidate, report_title, output_directory, report_file_base,
                       options, summary, "mlx_perf_compare_to_report_with_options");
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_last_advisor_summary(mlx_perf_advisor_summary* summary_out) {
+  clear_last_c_api_error();
+  try {
+    if (summary_out == nullptr) {
+      throw std::invalid_argument("mlx_perf_last_advisor_summary: null summary_out");
+    }
+    fill_last_advisor_summary(*summary_out);
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+extern "C" int mlx_perf_last_advisor_finding(size_t finding_index,
+                                             mlx_perf_advisor_finding* finding_out) {
+  clear_last_c_api_error();
+  try {
+    if (finding_out == nullptr) {
+      throw std::invalid_argument("mlx_perf_last_advisor_finding: null finding_out");
+    }
+    fill_last_advisor_finding(finding_index, *finding_out);
     return 0;
   } catch (...) {
     return record_failure_in_flight();

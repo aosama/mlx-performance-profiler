@@ -86,6 +86,45 @@ typedef int (*mlx_perf_kernel_work_fn)(
     mlx_perf_kernel_work_declaration* declaration_out,
     void* callback_payload);
 
+/* Severity values for mlx_perf_advisor_finding.severity (#103). */
+enum {
+  MLX_PERF_ADVISOR_SEVERITY_INFO = 0,
+  MLX_PERF_ADVISOR_SEVERITY_WARNING = 1,
+  MLX_PERF_ADVISOR_SEVERITY_HIGH_IMPACT = 2
+};
+
+/* Read-only view of one Plan Advisor finding (#103). UTF-8 string pointers
+ * stay valid during an advisor callback or until the next profile call on the
+ * calling thread. Never freed by the caller. */
+typedef struct mlx_perf_advisor_finding {
+  const char* rule_id;
+  const char* category;
+  const char* kernel_family;
+  int severity; /* an MLX_PERF_ADVISOR_SEVERITY_* value */
+  double estimated_savings_us;
+  uint64_t estimated_savings_bytes;
+  const char* title;
+  const char* summary;
+  const char* recommendation;
+  size_t node_count;
+  int grouped;
+  size_t group_size;
+} mlx_perf_advisor_finding;
+
+/* Aggregate Plan Advisor counts for one profile run (#103). */
+typedef struct mlx_perf_advisor_summary {
+  size_t advisor_finding_count;
+  size_t grouped_finding_count;
+  size_t high_impact_finding_count;
+  size_t warning_finding_count;
+  size_t info_finding_count;
+} mlx_perf_advisor_summary;
+
+/* Optional callback invoked once per ranked Plan Advisor finding during
+ * profiling (#103). `finding` and its strings are valid for the call. */
+typedef void (*mlx_perf_advisor_finding_fn)(const mlx_perf_advisor_finding* finding,
+                                            void* callback_payload);
+
 /* Options for mlx_perf_profile_to_report_with_options and
  * mlx_perf_profile_to_measurements_with_options. Always zero-initialize and
  * set `struct_size = sizeof(mlx_perf_profile_options)` so newer library
@@ -102,6 +141,11 @@ typedef struct mlx_perf_profile_options {
   /* Optional round-indexed graph builder; when non-NULL, called instead of
    * `build_graph` with the timed round index (or -1 for non-round passes). */
   mlx_perf_build_graph_for_round_fn build_graph_for_round;
+  /* Optional callback invoked once per ranked Plan Advisor finding (#103). */
+  mlx_perf_advisor_finding_fn advisor_finding_callback;
+  void* advisor_finding_callback_payload;
+  /* Optional output filled with aggregate Plan Advisor counts (#103). */
+  mlx_perf_advisor_summary* advisor_summary_out;
 } mlx_perf_profile_options;
 
 /* Measures the job and writes its HTML report and its measurement file
@@ -144,6 +188,16 @@ int mlx_perf_profile_to_measurements_with_options(mlx_perf_build_graph_fn build_
                                                   const char* measurements_file_base,
                                                   const mlx_perf_profile_options* options,
                                                   mlx_perf_job_summary* summary);
+
+/* Populates `summary_out` with Plan Advisor counts from the calling thread's
+ * most recent profile call (all zero before any profile runs on this thread) (#103). */
+int mlx_perf_last_advisor_summary(mlx_perf_advisor_summary* summary_out);
+
+/* Populates `finding_out` with a read-only view of the `finding_index`-th
+ * ranked Plan Advisor finding from the calling thread's most recent profile
+ * call (#103). Fails when `finding_out` is NULL or `finding_index` is out of range. */
+int mlx_perf_last_advisor_finding(size_t finding_index,
+                                  mlx_perf_advisor_finding* finding_out);
 
 /* One implementation to compare: a name for the reports (also part of its
  * file names, so it must be non-empty, contain no '/', and differ from the
