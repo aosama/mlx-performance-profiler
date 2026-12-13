@@ -33,4 +33,10 @@ bool are_equal_ignoring_case(const std::string& first_name, const std::string& s
 // Escapes quotes and backslashes; turns real newlines into DOT line breaks.
 std::string escape_dot_text(const std::string& raw_text);
 
+// Strips MLX's `custom_kernel_` prefix and appended template dtype/dimension
+// specialization suffixes (e.g. `_bfloat16_t_float_128_...`) so custom Metal
+// kernels group and display by their readable base name. Leaves non-custom
+// names unchanged.
+std::string normalize_custom_kernel_name(const std::string& raw_name);
+
 } // namespace mlx_perf

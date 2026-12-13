@@ -3,6 +3,7 @@
 #include "text_format.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <set>
 #include <sstream>
@@ -127,6 +128,30 @@ std::string build_workload_summary(WorkloadPhase workload_phase, std::int64_t ma
   return "Generic MLX execution graph";
 }
 
+std::string lowercase_ascii(const std::string& raw_text) {
+  std::string lowered = raw_text;
+  for (char& letter : lowered) {
+    letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+  }
+  return lowered;
+}
+
+std::string readable_node_op_name(const GraphNode& graph_node) {
+  if (graph_node.op_name == "CustomKernel" && !graph_node.kernel_name.empty()) {
+    return normalize_custom_kernel_name(graph_node.kernel_name);
+  }
+  return graph_node.op_name;
+}
+
+bool contains_any(const std::string& haystack, std::initializer_list<const char*> needles) {
+  for (const char* needle : needles) {
+    if (haystack.find(needle) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Summarizes backing MLX primitives as "3x QuantizedMatmul" or "RMSNorm -> SiLU -> Multiply".
 std::string summarize_primitives(const GpuTimeline& gpu_timeline,
                                  const std::vector<int>& node_positions) {
@@ -138,7 +163,7 @@ std::string summarize_primitives(const GpuTimeline& gpu_timeline,
   for (const int position : node_positions) {
     if (position >= 0 && static_cast<std::size_t>(position) < gpu_timeline.nodes.size() &&
         gpu_timeline.nodes[position].node != nullptr) {
-      op_names.push_back(gpu_timeline.nodes[position].node->op_name);
+      op_names.push_back(readable_node_op_name(*gpu_timeline.nodes[position].node));
     }
   }
   if (op_names.empty()) {
@@ -202,7 +227,9 @@ std::int64_t infer_rows_in(const GpuTimeline& gpu_timeline,
 }
 
 std::int64_t infer_rows_out(const GpuTimeline& gpu_timeline,
-                            const std::vector<int>& node_positions) {
+                            const std::vector<int>& node_positions,
+                            LogicalOperatorKind operator_kind,
+                            std::int64_t rows_in) {
   if (node_positions.empty()) {
     return -1;
   }
@@ -210,7 +237,20 @@ std::int64_t infer_rows_out(const GpuTimeline& gpu_timeline,
   if (last_position >= 0 &&
       static_cast<std::size_t>(last_position) < gpu_timeline.nodes.size() &&
       gpu_timeline.nodes[last_position].node != nullptr) {
-    return infer_row_count(*gpu_timeline.nodes[last_position].node);
+    const GraphNode& last_node = *gpu_timeline.nodes[last_position].node;
+    // Head-layout reshapes/transposes ([B, T, H, Dh] <-> [B, H, T, Dh]) keep
+    // sequence row count unchanged; preserve `rows_in` when either middle axis
+    // matches it so EXPLAIN never reports head count as row cardinality.
+    if (operator_kind == LogicalOperatorKind::view && rows_in > 0 &&
+        last_node.shape_dimensions.size() == 4) {
+      const std::int64_t batch_dim = static_cast<std::int64_t>(last_node.shape_dimensions[0]);
+      const std::int64_t axis1_rows = batch_dim * static_cast<std::int64_t>(last_node.shape_dimensions[1]);
+      const std::int64_t axis2_rows = batch_dim * static_cast<std::int64_t>(last_node.shape_dimensions[2]);
+      if (axis1_rows == rows_in || axis2_rows == rows_in) {
+        return rows_in;
+      }
+    }
+    return infer_row_count(last_node);
   }
   return -1;
 }
@@ -238,8 +278,32 @@ void accumulate_logical_metrics(const PlanAdvisorContext& advisor_context,
   logical_node.bytes_moved = total_bytes;
 }
 
-LogicalOperatorKind classify_single_operator(const std::string& op_name,
+LogicalOperatorKind classify_custom_kernel(const std::string& kernel_name,
+                                           WorkloadPhase workload_phase) {
+  const std::string lowered = lowercase_ascii(normalize_custom_kernel_name(kernel_name));
+  if (contains_any(lowered, {"sdpa", "attention"})) {
+    return LogicalOperatorKind::sequence_window_join;
+  }
+  if (contains_any(lowered, {"matmul", "qmm", "gemm", "gemv", "gate_up", "down_combine", "proj"})) {
+    return workload_phase == WorkloadPhase::generic ? LogicalOperatorKind::cross_axis_join
+                                                    : LogicalOperatorKind::parallel_projection_scan;
+  }
+  if (contains_any(lowered, {"topk", "argmax", "argmin", "softmax", "reduce"})) {
+    return LogicalOperatorKind::streaming_reduction;
+  }
+  if (contains_any(lowered, {"norm", "rope", "silu", "swiglu", "hadamard", "prework",
+                             "mix", "gated_delta"})) {
+    return LogicalOperatorKind::row_map;
+  }
+  return LogicalOperatorKind::cross_axis_join;
+}
+
+LogicalOperatorKind classify_single_operator(const GraphNode& graph_node,
                                              WorkloadPhase workload_phase) {
+  const std::string& op_name = graph_node.op_name;
+  if (op_name == "CustomKernel" && !graph_node.kernel_name.empty()) {
+    return classify_custom_kernel(graph_node.kernel_name, workload_phase);
+  }
   if (is_attention_op(op_name)) {
     return LogicalOperatorKind::sequence_window_join;
   }
@@ -274,7 +338,8 @@ std::string format_row_filter_description(std::int64_t rows_in, std::int64_t row
   return "Row selection / slice filter";
 }
 
-void populate_relational_descriptions(LogicalPlanNode& logical_node) {
+void populate_relational_descriptions(LogicalPlanNode& logical_node,
+                                      const std::string& custom_kernel_base_name) {
   const std::size_t op_count = logical_node.node_positions.size();
   switch (logical_node.kind) {
     case LogicalOperatorKind::parallel_projection_scan:
@@ -284,35 +349,41 @@ void populate_relational_descriptions(LogicalPlanNode& logical_node) {
               ? "Repeated scan of the same activation table across " + std::to_string(op_count) +
                     " sibling projections"
               : "Linear projection scan over activation rows";
-      return;
+      break;
     case LogicalOperatorKind::sequence_window_join:
       logical_node.relational_label = "CausalWindowJoin";
       logical_node.relational_description =
           "Sequence window self-join OVER (ORDER BY token_pos)";
-      return;
+      break;
     case LogicalOperatorKind::row_filter:
       logical_node.relational_label = "RowFilter";
       logical_node.relational_description =
           format_row_filter_description(logical_node.rows_in, logical_node.rows_out);
-      return;
+      break;
     case LogicalOperatorKind::streaming_reduction:
       logical_node.relational_label = "StreamingReduction";
       logical_node.relational_description = "GROUP BY / ORDER BY LIMIT aggregation";
-      return;
+      break;
     case LogicalOperatorKind::row_map:
       logical_node.relational_label = "RowMap";
       logical_node.relational_description =
           op_count > 1 ? "Row-wise SELECT / MAP pipeline (" + std::to_string(op_count) + " ops)"
                        : "Row-wise SELECT / MAP transform";
-      return;
+      break;
     case LogicalOperatorKind::view:
       logical_node.relational_label = "View";
-      logical_node.relational_description = "Zero-copy layout / metadata view";
-      return;
+      logical_node.relational_description =
+          op_count > 1 ? "Zero-copy layout / metadata view (" + std::to_string(op_count) + " ops)"
+                       : "Zero-copy layout / metadata view";
+      break;
     case LogicalOperatorKind::cross_axis_join:
       logical_node.relational_label = "CrossAxisJoin";
       logical_node.relational_description = "Cross-axis tensor join";
-      return;
+      break;
+  }
+  if (!custom_kernel_base_name.empty()) {
+    logical_node.relational_label += "(" + custom_kernel_base_name + ")";
+    logical_node.relational_description += " — " + custom_kernel_base_name;
   }
 }
 
@@ -377,6 +448,35 @@ std::vector<int> collect_row_map_pipeline(const PlanAdvisorContext& advisor_cont
     }
     const std::int64_t next_rows = infer_row_count(next_node);
     if (anchor_rows > 0 && next_rows > 0 && next_rows != anchor_rows) {
+      break;
+    }
+    pipeline.push_back(next_position);
+    current_position = next_position;
+  }
+  return pipeline;
+}
+
+// Collapses consecutive linear view ops (Reshape -> Transpose -> Reshape) into
+// one View logical operator so metadata-only layout chains don't clutter EXPLAIN.
+std::vector<int> collect_view_pipeline(const PlanAdvisorContext& advisor_context,
+                                       int start_position,
+                                       const std::vector<bool>& is_claimed) {
+  const GpuTimeline& gpu_timeline = advisor_context.gpu_timeline;
+  std::vector<int> pipeline{start_position};
+  int current_position = start_position;
+  while (static_cast<std::size_t>(current_position) <
+         advisor_context.node_position_to_consumers.size()) {
+    const auto& consumers = advisor_context.node_position_to_consumers[current_position];
+    if (consumers.size() != 1) {
+      break;
+    }
+    const int next_position = consumers.front();
+    if (next_position <= current_position ||
+        static_cast<std::size_t>(next_position) >= gpu_timeline.nodes.size() ||
+        is_claimed[next_position] || gpu_timeline.nodes[next_position].node == nullptr) {
+      break;
+    }
+    if (!is_view_op(gpu_timeline.nodes[next_position].node->op_name)) {
       break;
     }
     pipeline.push_back(next_position);
@@ -488,8 +588,9 @@ LogicalPlan lift_logical_plan(const PlanAdvisorContext& advisor_context,
     if (is_claimed[position] || gpu_timeline.nodes[position].node == nullptr) {
       continue;
     }
-    const std::string& op_name = gpu_timeline.nodes[position].node->op_name;
-    LogicalOperatorKind kind = classify_single_operator(op_name, plan.workload_phase);
+    const GraphNode& start_node = *gpu_timeline.nodes[position].node;
+    const std::string& op_name = start_node.op_name;
+    LogicalOperatorKind kind = classify_single_operator(start_node, plan.workload_phase);
     std::vector<int> group_positions;
     if (is_projection_op(op_name)) {
       group_positions =
@@ -497,9 +598,12 @@ LogicalPlan lift_logical_plan(const PlanAdvisorContext& advisor_context,
       if (group_positions.size() > 1) {
         kind = LogicalOperatorKind::parallel_projection_scan;
       }
-    } else if (kind == LogicalOperatorKind::row_map) {
+    } else if (kind == LogicalOperatorKind::row_map && op_name != "CustomKernel") {
       group_positions =
           collect_row_map_pipeline(advisor_context, static_cast<int>(position), is_claimed);
+    } else if (kind == LogicalOperatorKind::view) {
+      group_positions =
+          collect_view_pipeline(advisor_context, static_cast<int>(position), is_claimed);
     } else {
       group_positions = {static_cast<int>(position)};
     }
@@ -510,9 +614,14 @@ LogicalPlan lift_logical_plan(const PlanAdvisorContext& advisor_context,
     logical_node.node_positions = group_positions;
     logical_node.primitive_summary = summarize_primitives(gpu_timeline, group_positions);
     logical_node.rows_in = infer_rows_in(gpu_timeline, group_positions);
-    logical_node.rows_out = infer_rows_out(gpu_timeline, group_positions);
+    logical_node.rows_out =
+        infer_rows_out(gpu_timeline, group_positions, kind, logical_node.rows_in);
     accumulate_logical_metrics(advisor_context, logical_node);
-    populate_relational_descriptions(logical_node);
+    const std::string custom_base_name =
+        (op_name == "CustomKernel" && !start_node.kernel_name.empty())
+            ? normalize_custom_kernel_name(start_node.kernel_name)
+            : std::string();
+    populate_relational_descriptions(logical_node, custom_base_name);
 
     for (const int member_position : group_positions) {
       is_claimed[member_position] = true;

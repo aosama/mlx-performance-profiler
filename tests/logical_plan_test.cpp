@@ -176,6 +176,57 @@ void should_classify_mixed_workload_when_both_single_and_multi_row_ops_appear() 
 
 // --- negative ---
 
+void should_classify_custom_metal_kernels_collapse_views_and_preserve_4d_transpose_rows() {
+  VariantMeasurement run;
+  add_test_node(run, "norm", "RMSNorm", {1, 2048, 2048}, 8388608, 20.0, {});
+  // Two consecutive views: Reshape [1, 2048, 8, 128] -> Transpose [1, 8, 2048, 128]
+  add_test_node(run, "r0", "Reshape", {1, 2048, 8, 128}, 8388608, 0.0, {0});
+  add_test_node(run, "t0", "Transpose", {1, 8, 2048, 128}, 8388608, 0.0, {1});
+
+  advisor_fixture::SyntheticNodeSpec sdpa_spec;
+  sdpa_spec.label = "sparse_sdpa";
+  sdpa_spec.op_name = "CustomKernel";
+  sdpa_spec.kernel_name =
+      "custom_kernel_astro_family_qwen35_sparse_block_sdpa_bfloat16_t_8_256_4_16_bfloat16_t";
+  sdpa_spec.shape_dimensions = {1, 8, 2048, 128};
+  sdpa_spec.output_bytes = 8388608;
+  sdpa_spec.compute_us = 150.0;
+  sdpa_spec.serial_us = 150.0;
+  sdpa_spec.input_positions = {2};
+  advisor_fixture::append_node(run, sdpa_spec);
+
+  advisor_fixture::SyntheticNodeSpec moe_spec;
+  moe_spec.label = "moe_gate_up";
+  moe_spec.op_name = "CustomKernel";
+  moe_spec.kernel_name =
+      "custom_kernel_astro_primitive_sorted_expert_gate_up_swiglu_4bit_512_2048_bfloat16_t";
+  moe_spec.shape_dimensions = {1, 2048, 2048};
+  moe_spec.output_bytes = 8388608;
+  moe_spec.compute_us = 300.0;
+  moe_spec.serial_us = 300.0;
+  moe_spec.input_positions = {3};
+  advisor_fixture::append_node(run, moe_spec);
+  advisor_fixture::finalize_run(run);
+
+  const LogicalPlan plan = lift_for_run(run, {});
+  EXPECT_TRUE(plan.workload_phase == WorkloadPhase::batch_prefill);
+  // Reshape + Transpose collapsed into a single View logical operator (5 -> 4).
+  EXPECT_TRUE(plan.nodes.size() == 4);
+  EXPECT_TRUE(plan.nodes[1].kind == LogicalOperatorKind::view);
+  EXPECT_TRUE(plan.nodes[1].node_positions.size() == 2);
+  EXPECT_TRUE(plan.nodes[1].rows_in == 2048);
+  EXPECT_TRUE(plan.nodes[1].rows_out == 2048);
+
+  EXPECT_TRUE(plan.nodes[2].kind == LogicalOperatorKind::sequence_window_join);
+  EXPECT_TRUE(plan.nodes[2].primitive_summary == "astro_family_qwen35_sparse_block_sdpa");
+  EXPECT_TRUE(plan.nodes[2].relational_label ==
+              "CausalWindowJoin(astro_family_qwen35_sparse_block_sdpa)");
+
+  EXPECT_TRUE(plan.nodes[3].kind == LogicalOperatorKind::parallel_projection_scan);
+  EXPECT_TRUE(plan.nodes[3].primitive_summary ==
+              "astro_primitive_sorted_expert_gate_up_swiglu_4bit");
+}
+
 void should_escape_hostile_strings_and_ignore_out_of_range_advisor_positions() {
   VariantMeasurement hostile_run;
   add_test_node(hostile_run, "bad", "<script>alert(1)</script>", {1, 4, 64}, 512, 3.0, {});
@@ -204,6 +255,7 @@ int main() {
       TEST_CASE(should_classify_single_row_decode_and_serialize_json_and_html_panel),
       TEST_CASE(should_handle_empty_graph_and_generic_non_llm_workloads_honestly),
       TEST_CASE(should_classify_mixed_workload_when_both_single_and_multi_row_ops_appear),
+      TEST_CASE(should_classify_custom_metal_kernels_collapse_views_and_preserve_4d_transpose_rows),
       TEST_CASE(should_escape_hostile_strings_and_ignore_out_of_range_advisor_positions),
   });
 }
