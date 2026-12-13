@@ -1,7 +1,6 @@
 #include "progress_reporter.h"
 
 #include "console_output.h"
-#include <cstdio>
 #include <utility>
 
 namespace mlx_perf {
@@ -14,32 +13,56 @@ double estimate_remaining_seconds(
   return elapsed_seconds * (total_units - completed_units) / completed_units;
 }
 
+bool should_print_finish_line(
+    double elapsed_seconds,
+    bool has_printed_update,
+    double min_finish_duration_seconds) {
+  if (has_printed_update || min_finish_duration_seconds <= 0.0) {
+    return true;
+  }
+  return elapsed_seconds >= min_finish_duration_seconds;
+}
+
 ProgressReporter::ProgressReporter(
     std::string phase_label,
     int total_units,
-    double report_interval_seconds)
+    double report_interval_seconds,
+    double min_finish_duration_seconds)
     : phase_label_(std::move(phase_label)),
       total_units_(total_units),
       report_interval_seconds_(report_interval_seconds),
+      min_finish_duration_seconds_(min_finish_duration_seconds),
       started_at_(Clock::now()),
       last_printed_at_(started_at_) {}
 
 void ProgressReporter::update(int completed_units) {
+  const Clock::time_point observed_at = Clock::now();
   const double seconds_since_last_print =
-      std::chrono::duration<double>(Clock::now() - last_printed_at_).count();
+      std::chrono::duration<double>(observed_at - last_printed_at_).count();
   if (seconds_since_last_print >= report_interval_seconds_) {
-    print_line(completed_units);
-    last_printed_at_ = Clock::now();
+    const double elapsed_seconds =
+        std::chrono::duration<double>(observed_at - started_at_).count();
+    print_line(completed_units, elapsed_seconds);
+    last_printed_at_ = observed_at;
+    has_printed_update_ = true;
+    last_printed_completed_units_ = completed_units;
   }
 }
 
 void ProgressReporter::finish(int completed_units) {
-  print_line(completed_units);
-}
-
-void ProgressReporter::print_line(int completed_units) const {
+  if (has_printed_update_ && completed_units >= total_units_ &&
+      last_printed_completed_units_ == completed_units) {
+    return;
+  }
   const double elapsed_seconds =
       std::chrono::duration<double>(Clock::now() - started_at_).count();
+  if (should_print_finish_line(
+          elapsed_seconds, has_printed_update_, min_finish_duration_seconds_)) {
+    print_line(completed_units, elapsed_seconds);
+  }
+}
+
+void ProgressReporter::print_line(int completed_units, double elapsed_seconds) const {
   const double eta_seconds =
       estimate_remaining_seconds(elapsed_seconds, completed_units, total_units_);
   const double percent_complete =
@@ -52,8 +75,6 @@ void ProgressReporter::print_line(int completed_units) const {
       percent_complete,
       elapsed_seconds,
       eta_seconds);
-  // stdout is fully buffered when piped (tee, CI, a Rust parent process);
-  // without a flush, "live" progress would only appear at exit.
 }
 
 } // namespace mlx_perf

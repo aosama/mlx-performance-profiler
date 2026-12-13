@@ -4,12 +4,12 @@
 #include "wired_memory_sampler.h"
 
 #include "console_output.h"
+#include "progress_reporter.h"
 #include "mlx/memory.h"
 #include "mlx/transforms.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
 #include <thread>
 
 namespace mlx_perf {
@@ -22,29 +22,6 @@ double elapsed_microseconds(Clock::time_point started_at) {
   return std::chrono::duration<double, std::micro>(
              Clock::now() - started_at)
       .count();
-}
-
-// Live progress with an ETA, per repo convention: any run of non-trivial
-// length reports where it is, not just where it ended up.
-void print_node_progress(
-    int node_position,
-    int node_count,
-    const std::string& node_name,
-    double elapsed_total_seconds,
-    double last_duration_seconds) {
-  const double nodes_per_second =
-      last_duration_seconds > 0.0 ? 1.0 / last_duration_seconds : 0.0;
-  const double remaining_seconds =
-      nodes_per_second > 0.0
-          ? (node_count - node_position) / nodes_per_second
-          : 0.0;
-  print_progress_line(
-      "  node %d/%d (%s)  elapsed %.1fs  eta %.1fs\n",
-      node_position,
-      node_count,
-      node_name.c_str(),
-      elapsed_total_seconds,
-      remaining_seconds);
 }
 
 } // namespace
@@ -94,12 +71,12 @@ RunTelemetry run_attributed_pass(
 
   print_progress_line(
       "attributed pass: timing %d nodes individually\n", run_telemetry.node_count);
-  const Clock::time_point pass_started_at = Clock::now();
   // Peaks are counted above what was already allocated when the pass began
   // (other graphs a caller keeps alive, e.g. the other variant of a pair),
   // so two variants' figures compare like for like.
   const size_t active_bytes_at_pass_start = mlx::core::get_active_memory();
   run_telemetry.wired_memory_samples.push_back(take_wired_memory_sample(WiredSamplePoint::run_start));
+  ProgressReporter progress("attributed pass nodes complete", run_telemetry.node_count);
 
   for (const std::size_t node_index : captured_graph.topological) {
     const GraphNode& captured_node = captured_graph.nodes[node_index];
@@ -118,16 +95,9 @@ RunTelemetry run_attributed_pass(
         run_telemetry.run_peak_memory_bytes,
         node_peak_bytes > active_bytes_at_pass_start ? node_peak_bytes - active_bytes_at_pass_start
                                                      : size_t{0});
-
-    print_node_progress(
-        static_cast<int>(run_telemetry.attributed_nodes.size()),
-        run_telemetry.node_count,
-        captured_node.op_name.empty() ? captured_node.label
-                                      : captured_node.op_name + " " +
-                                            captured_node.label,
-        elapsed_microseconds(pass_started_at) / 1e6,
-        node_telemetry.duration_microseconds / 1e6);
+    progress.update(static_cast<int>(run_telemetry.attributed_nodes.size()));
   }
+  progress.finish(run_telemetry.node_count);
   return run_telemetry;
 }
 
