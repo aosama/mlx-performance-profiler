@@ -140,6 +140,54 @@ void should_classify_within_noise_as_unchanged_and_reject_bad_schema() {
   EXPECT_TRUE(threw);
 }
 
+void should_read_schema_v2_nested_job_wall_array_shapes_and_top_level_shares() {
+  auto make_v2 = [](const std::string& variant, double wall_median, double add_small,
+                    double add_large, double data_share) {
+    JsonValue::Array totals;
+    totals.push_back(JsonValue(JsonValue::Object{
+        {"op_name", json_text("Add")},
+        {"kernel_name", JsonValue()},
+        {"output_shape", JsonValue(JsonValue::Array{json_number(256), json_number(1024)})},
+        {"output_dtype", json_text("float32")},
+        {"node_count", json_number(1)},
+        {"total_compute_us", json_number(add_small)},
+        {"data_movement_share", json_number(data_share)},
+        {"arithmetic_share", JsonValue()}}));
+    totals.push_back(JsonValue(JsonValue::Object{
+        {"op_name", json_text("Add")},
+        {"kernel_name", JsonValue()},
+        {"output_shape", JsonValue(JsonValue::Array{json_number(2048), json_number(1024)})},
+        {"output_dtype", json_text("float32")},
+        {"node_count", json_number(1)},
+        {"total_compute_us", json_number(add_large)},
+        {"data_movement_share", json_number(0.8)},
+        {"arithmetic_share", json_number(0.0)}}));
+    return JsonValue(JsonValue::Object{
+        {"schema_version", json_number(2)},
+        {"variant", json_text(variant)},
+        {"job", JsonValue(JsonValue::Object{
+                    {"job_wall_us", JsonValue(JsonValue::Object{
+                                        {"median", json_number(wall_median)},
+                                        {"min", json_number(wall_median - 10.0)},
+                                        {"max", json_number(wall_median + 10.0)}})},
+                    {"measured_gpu_execution_us", json_number(add_small + add_large)},
+                    {"executed_node_count", json_number(2)}})},
+        {"operation_totals", JsonValue(std::move(totals))}});
+  };
+  const ProfileDiffResult diff =
+      diff_measurement_documents(make_v2("eager", 600.0, 20.0, 120.0, 0.5),
+                                 make_v2("compiled", 450.0, 15.0, 60.0, 0.4));
+  EXPECT_TRUE(diff.job_wall_microseconds.has_relative_change);
+  EXPECT_NEAR(diff.job_wall_microseconds.baseline_value, 600.0, 1e-6);
+  EXPECT_NEAR(diff.job_wall_microseconds.candidate_value, 450.0, 1e-6);
+  EXPECT_NEAR(diff.job_wall_microseconds.delta_value, -150.0, 1e-6);
+  EXPECT_NEAR(diff.job_wall_microseconds.relative_change, -0.25, 1e-6);
+  EXPECT_TRUE(diff.operation_groups.size() == 2);
+  EXPECT_TRUE(diff.operation_groups[0].output_shape == "[2048, 1024]");
+  EXPECT_TRUE(diff.operation_groups[1].output_shape == "[256, 1024]");
+  EXPECT_NEAR(diff.operation_groups[1].baseline_data_movement_share, 0.5, 1e-6);
+}
+
 } // namespace
 
 int main() {
@@ -147,5 +195,6 @@ int main() {
       TEST_CASE(should_detect_clear_win_downstream_regression_and_advisor_diff),
       TEST_CASE(should_run_c_api_diff_on_files_and_clean_up),
       TEST_CASE(should_classify_within_noise_as_unchanged_and_reject_bad_schema),
+      TEST_CASE(should_read_schema_v2_nested_job_wall_array_shapes_and_top_level_shares),
   });
 }

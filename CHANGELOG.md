@@ -3,6 +3,45 @@
 Versions follow [`VERSIONING.md`](VERSIONING.md). Each release lists the
 MLX releases it was built and tested against.
 
+## 0.10.0 (2026-12-18)
+
+Tested MLX releases: 0.32.4, 0.32.5, 0.33.0 (verified on 0.32.5 and 0.33.0,
+Metal, macOS Apple silicon; 0.32.4 and Linux CUDA were not re-run for this tag).
+
+A minor release under `VERSIONING.md`: adds MLX 0.33.0 to
+`MLX_PERF_TESTED_MLX_VERSIONS` (with zero `#if MLX_VERSION_NUMERIC` branches in
+the profiler), fixes `mlx_perf_diff` to read schema-v2 `job.job_wall_us.median`,
+integer-array `output_shape`, and top-level `operation_totals[]` roofline
+shares, and updates documentation and the README visual showcase. No C API
+functions or structs were added, changed, or removed, and JSON files stay at
+`schema_version` 2. Consumers pinning `0.9` move to `find_package(mlx_perf 0.10)`.
+
+### Added
+- **MLX 0.33.0 support.** Adds `0.33.0` alongside `0.32.4` and `0.32.5` in
+  `MLX_PERF_TESTED_MLX_VERSIONS` (`cmake/mlx_perf_mlx_prefix.cmake`) and in the
+  non-CMake fallback list in `src/mlx_prefix_doctor.cpp`. The full library and
+  test suite compile and pass against MLX 0.33.0 without version-conditional
+  code in the profiler.
+- **Visual `README.md` showcase (#116, #117).** Refreshes the repository landing
+  page with full-width profiler captures, including an animated interactive
+  Qwen3.5 walkthrough, occupancy-cliff, operation-totals, and scaling-sweep
+  visuals.
+
+### Fixed
+- **Read schema-v2 fields in `mlx_perf_diff` (`src/profile_diff.cpp`).**
+  Previously read legacy flat `job.job_wall_median_us`, string `output_shape`,
+  and nested `data_and_arithmetic` shares on `operation_totals[]`, which caused
+  `mlx_perf_diff` to report `0.0 µs` job-wall deltas, blank shapes, and key
+  collisions when the same op appeared at different shapes. Now reads
+  `job.job_wall_us.median`, formats integer-array `output_shape` values as
+  `[d0, d1, ...]`, and reads top-level `data_movement_share` and
+  `arithmetic_share` on `operation_totals[]`, falling back to legacy fields only
+  when the schema-v2 fields are absent.
+- **Fix JSON path in Python guide and Context7 rules.** Updates
+  `docs/using-from-python.md` and `context7.json` to reference
+  `job.job_wall_us.median` in measurement JSON (instead of the C struct field
+  name `job_wall_median_us`).
+
 ## 0.9.0 (2026-12-13)
 
 Tested MLX releases: 0.32.4, 0.32.5 (verified on 0.32.5, Metal, macOS; CUDA on

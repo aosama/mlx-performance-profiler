@@ -11,7 +11,7 @@
 
 # The MLX releases this library builds and passes its tests against. Others
 # may work; configure warns so the gap is visible rather than silent.
-set(MLX_PERF_TESTED_MLX_VERSIONS "0.32.4;0.32.5")
+set(MLX_PERF_TESTED_MLX_VERSIONS "0.32.4;0.32.5;0.33.0")
 
 # Searches standard local directories (never MLX_PREFIX from the environment)
 # and builds a short configure-time doctor summary of discovered MLX prefixes

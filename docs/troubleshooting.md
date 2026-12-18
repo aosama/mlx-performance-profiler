@@ -178,7 +178,7 @@ MLX's CUDA headers include `<fmt/format.h>`, and MLX's install leaves fmt out. C
 
 > configure: `is not a tested release (tested: <releases>). It may still work`
 
-A warning only: a source build continues. The tested releases are 0.32.4 and 0.32.5. The README's MLX compatibility section lists the five MLX internals the library relies on.
+A warning only: a source build continues. The tested releases are 0.32.4, 0.32.5, and 0.33.0. The README's MLX compatibility section lists the five MLX internals the library relies on.
 
 ### The installed package was built against another MLX
 
@@ -188,7 +188,7 @@ An installed `libmlx_perf.a` is compiled against one exact MLX release. Point `M
 
 ### The package refuses the version you asked for
 
-`find_package(mlx_perf 0.8)` does not accept 0.9.x: before 1.0, each minor release may change the C API. Ask for the minor version you installed, for example `find_package(mlx_perf 0.9 REQUIRED)`.
+`find_package(mlx_perf 0.9)` does not accept 0.10.x: before 1.0, each minor release may change the C API. Ask for the minor version you installed, for example `find_package(mlx_perf 0.10 REQUIRED)`.
 
 ### Undefined C++ symbols when linking a C program
 
