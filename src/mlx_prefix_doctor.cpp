@@ -14,7 +14,7 @@ namespace {
 namespace fs = std::filesystem;
 
 #ifndef MLX_PERF_TESTED_MLX_VERSIONS_CSV
-#define MLX_PERF_TESTED_MLX_VERSIONS_CSV "0.32.4,0.32.5"
+#define MLX_PERF_TESTED_MLX_VERSIONS_CSV "0.32.4,0.32.5,0.33.0"
 #endif
 
 std::vector<std::string> split_csv(const std::string& csv_text) {

@@ -76,6 +76,43 @@ MetricDelta build_metric_delta(double baseline_value,
   return delta;
 }
 
+double read_job_wall_median_us(const JsonValue& job_object) {
+  // Schema v2 stores job_wall_us as {median, min, max, samples}; accept the
+  // legacy flat job_wall_median_us only when job_wall_us is absent.
+  const JsonValue* wall_object = job_object.find("job_wall_us");
+  if (wall_object != nullptr && wall_object->is_object()) {
+    return read_optional_number(*wall_object, "median");
+  }
+  return read_optional_number(job_object, "job_wall_median_us");
+}
+
+std::string read_output_shape(const JsonValue& entry) {
+  // Schema v2 stores operation_totals[].output_shape as an integer array;
+  // format it as [d0, d1, ...] while still reading legacy string shapes.
+  const JsonValue* shape_field = entry.find("output_shape");
+  if (shape_field == nullptr) {
+    return "";
+  }
+  if (shape_field->is_string()) {
+    return shape_field->as_string();
+  }
+  if (!shape_field->is_array()) {
+    return "";
+  }
+  std::string formatted = "[";
+  const auto& dimensions = shape_field->as_array();
+  for (std::size_t dimension_index = 0; dimension_index < dimensions.size(); ++dimension_index) {
+    if (dimension_index > 0) {
+      formatted += ", ";
+    }
+    if (dimensions[dimension_index].is_number()) {
+      formatted += std::to_string(static_cast<long long>(dimensions[dimension_index].as_number()));
+    }
+  }
+  formatted += "]";
+  return formatted;
+}
+
 int read_command_buffer_count(const JsonValue& job_object) {
   const JsonValue* cb_object = job_object.find("command_buffers");
   if (cb_object != nullptr && cb_object->is_object()) {
@@ -107,17 +144,25 @@ std::map<GroupTupleKey, ParsedOpTotal> parse_operation_totals(const JsonValue& d
     const GroupTupleKey key{
         read_optional_string(entry, "op_name"),
         read_optional_string(entry, "kernel_name"),
-        read_optional_string(entry, "output_shape"),
+        read_output_shape(entry),
         read_optional_string(entry, "output_dtype"),
     };
     ParsedOpTotal parsed;
     parsed.node_count = static_cast<int>(read_optional_number(entry, "node_count", 0.0));
     parsed.compute_us = read_optional_number(entry, "total_compute_us",
                                              read_optional_number(entry, "total_serial_duration_us", 0.0));
+    // Schema v2 places data_movement_share and arithmetic_share directly on
+    // each operation_totals[] object; fall back to nested data_and_arithmetic.
+    parsed.data_movement_share = read_optional_number(entry, "data_movement_share", -1.0);
+    parsed.arithmetic_share = read_optional_number(entry, "arithmetic_share", -1.0);
     const JsonValue* work_field = entry.find("data_and_arithmetic");
     if (work_field != nullptr && work_field->is_object()) {
-      parsed.data_movement_share = read_optional_number(*work_field, "data_movement_share", -1.0);
-      parsed.arithmetic_share = read_optional_number(*work_field, "arithmetic_share", -1.0);
+      if (parsed.data_movement_share < 0.0) {
+        parsed.data_movement_share = read_optional_number(*work_field, "data_movement_share", -1.0);
+      }
+      if (parsed.arithmetic_share < 0.0) {
+        parsed.arithmetic_share = read_optional_number(*work_field, "arithmetic_share", -1.0);
+      }
     }
     groups[key] = parsed;
   }
@@ -257,8 +302,8 @@ ProfileDiffResult diff_measurement_documents(const JsonValue& baseline_document,
       read_optional_string(candidate_document, "variant", "candidate");
   diff_result.thresholds = thresholds;
   diff_result.job_wall_microseconds = build_metric_delta(
-      read_optional_number(baseline_job, "job_wall_median_us"),
-      read_optional_number(candidate_job, "job_wall_median_us"), thresholds);
+      read_job_wall_median_us(baseline_job),
+      read_job_wall_median_us(candidate_job), thresholds);
   diff_result.gpu_execution_microseconds = build_metric_delta(
       read_optional_number(baseline_job, "measured_gpu_execution_us"),
       read_optional_number(candidate_job, "measured_gpu_execution_us"), thresholds);

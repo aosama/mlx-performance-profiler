@@ -4,7 +4,7 @@
 
 ### X-Ray Vision for Apple MLX
 
-[![Release](https://img.shields.io/github/v/release/aosama/mlx-performance-profiler?style=for-the-badge&color=f59e0b)](https://github.com/aosama/mlx-performance-profiler/releases/tag/v0.9.0)
+[![Release](https://img.shields.io/github/v/release/aosama/mlx-performance-profiler?style=for-the-badge&color=f59e0b)](https://github.com/aosama/mlx-performance-profiler/releases/tag/v0.10.0)
 [![Backends](https://img.shields.io/badge/Metal_%2B_CUDA_%28CUPTI%29-0ea5e9?style=for-the-badge)](docs/building-and-linking.md#on-linux-with-an-nvidia-gpu)
 [![Languages](https://img.shields.io/badge/Python_%C2%B7_Rust_%C2%B7_C_%C2%B7_C%2B%2B20-8b5cf6?style=for-the-badge)](docs/README.md)
 [![Docs](https://img.shields.io/badge/Context7-Agent_Ready-10b981?style=for-the-badge)](https://context7.com/aosama/mlx-performance-profiler)
@@ -148,7 +148,7 @@ flowchart LR
 ### C++ / CLI (Includes Built-In Demo & Prefix Doctor)
 
 ```sh
-cmake -S . -B build -DMLX_PREFIX=/path/to/mlx/prefix   # prebuilt MLX 0.32.4 or 0.32.5
+cmake -S . -B build -DMLX_PREFIX=/path/to/mlx/prefix   # prebuilt MLX 0.32.4, 0.32.5, or 0.33.0
 cmake --build build --parallel
 ./build/hello_world                                    # open build/hello_world.html & hello_world_eager.html
 ./build/mlx_perf_server                                # live Spark-style SSE dashboard at http://127.0.0.1:8765
@@ -188,12 +188,12 @@ print(cmp.html_path, cmp.comparison["metrics"]["job_wall_us"]["verdict"])
 include(FetchContent)
 FetchContent_Declare(mlx_perf
   GIT_REPOSITORY https://github.com/aosama/mlx-performance-profiler.git
-  GIT_TAG v0.9.0)
+  GIT_TAG v0.10.0)
 FetchContent_MakeAvailable(mlx_perf)   # pass -DMLX_PREFIX=... on the command line
 target_link_libraries(my_target PRIVATE mlx_perf::mlx_perf)
 ```
 
-Or install once (`-DMLX_PERF_BUILD_TOOLS=OFF -DMLX_PERF_BUILD_TESTS=OFF`) and use `find_package(mlx_perf 0.9 REQUIRED)`. From Rust, link `static=mlx_perf` alongside `mlx-bridge` — see [`rust/mlx_perf_rust_example`](rust/mlx_perf_rust_example) (`cargo profile-job`) and [Using it from Rust](docs/using-from-rust.md).
+Or install once (`-DMLX_PERF_BUILD_TOOLS=OFF -DMLX_PERF_BUILD_TESTS=OFF`) and use `find_package(mlx_perf 0.10 REQUIRED)`. From Rust, link `static=mlx_perf` alongside `mlx-bridge` — see [`rust/mlx_perf_rust_example`](rust/mlx_perf_rust_example) (`cargo profile-job`) and [Using it from Rust](docs/using-from-rust.md).
 
 ### C API & Scriptable JSON v2
 
@@ -259,7 +259,7 @@ ctest --test-dir build --output-on-failure      # 139 tests: unit, GPU, acceptan
 node --test tests/graph_view/                   # 48 interactive graph-view JS unit tests
 ```
 
-#### MLX Compatibility (`0.32.4`, `0.32.5`, and locally patched forks)
+#### MLX Compatibility (`0.32.4`, `0.32.5`, `0.33.0`, and locally patched forks)
 Beyond MLX's public API, the library relies on six things: (1) Metal `get_command_encoder(stream).get_command_buffer()` / CUDA `get_command_encoder(stream).stream()` + `cuGraphLaunch`, (2) `array::is_available()`, (3) `Primitive::name()` and `Primitive::stream()`, (4) MLX-C's `mlx_array` context layout, (5) `CustomKernel::state()` holding the kernel name first, and (6) matmul / `ScaledDotProductAttention` input ordering for roofline accounting.
 
 #### Previewing inside the Claude desktop app
@@ -271,7 +271,7 @@ Beyond MLX's public API, the library relies on six things: (1) Metal `get_comman
 
 <div align="center">
 
-**[Documentation Hub](docs/README.md)** · **[C API Reference](docs/reference/c-api.md)** · **[Python Guide](docs/using-from-python.md)** · **[Rust Guide](docs/using-from-rust.md)** · **[JSON Schemas](docs/measurement-file.md)** · **[Changelog](CHANGELOG.md)** · **[Release Notes](release-notes/v0.9.0.md)** · **[Context7](https://context7.com/aosama/mlx-performance-profiler)**
+**[Documentation Hub](docs/README.md)** · **[C API Reference](docs/reference/c-api.md)** · **[Python Guide](docs/using-from-python.md)** · **[Rust Guide](docs/using-from-rust.md)** · **[JSON Schemas](docs/measurement-file.md)** · **[Changelog](CHANGELOG.md)** · **[Release Notes](release-notes/v0.10.0.md)** · **[Context7](https://context7.com/aosama/mlx-performance-profiler)**
 
 <sub>All visuals are real offline HTML reports captured directly from this profiler with <a href=".claude/skills/release-notes/scripts/capture_report_visual.py"><code>capture_report_visual.py</code></a> (vendoring MIT <a href="https://js.cytoscape.org/">Cytoscape.js</a> &amp; <code>cytoscape-dagre</code>). Timings reflect single runs on Apple silicon and vary across hardware.<br>
 Apache License 2.0 — see <a href="LICENSE"><code>LICENSE</code></a>.</sub>

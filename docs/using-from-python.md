@@ -6,7 +6,7 @@ Python's `mlx` wheel bundles its own `libmlx`. Loading `libmlx_perf` directly in
 
 ## Setup
 
-1. Build the native `mlx_perf_profile_fn` binary against a tested MLX prefix (0.32.4 or 0.32.5). If you are unsure which local prefixes match, run `mlx_perf_doctor`:
+1. Build the native `mlx_perf_profile_fn` binary against a tested MLX prefix (0.32.4, 0.32.5, or 0.33.0). If you are unsure which local prefixes match, run `mlx_perf_doctor`:
 
 ```sh
 cmake -S . -B build -DMLX_PREFIX=/path/to/mlx/prefix
@@ -45,7 +45,7 @@ result = mlx_perf.profile_function(
 )
 
 print("HTML report:", result.html_path)
-print("Median duration (us):", result.measurements["job"]["job_wall_median_us"])
+print("Median duration (us):", result.measurements["job"]["job_wall_us"]["median"])
 ```
 
 Pass `compact_report=True` for multi-thousand-node models when you want a smaller single-file HTML report (the `.json` file still holds every node). Pass `keep_exported_files=True` to keep the `.mlxfn` and `.safetensors` files in `output_dir` for later CLI runs.

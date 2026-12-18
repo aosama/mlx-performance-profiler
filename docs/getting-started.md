@@ -5,7 +5,7 @@ From a fresh checkout to an HTML report of an MLX job, in four steps.
 ## What you need
 
 - A Mac with Apple silicon (MLX's Metal backend), CMake 3.24 or newer, and a C++20 compiler (Xcode's command line tools).
-- A **prebuilt MLX prefix** of MLX 0.32.4 or 0.32.5: one directory holding MLX and MLX-C together, that is `lib/libmlx.a`, `lib/libmlxc.a`, `include/mlx/`, `include/mlx/c/` and `include/metal_cpp/`.
+- A **prebuilt MLX prefix** of MLX 0.32.4, 0.32.5, or 0.33.0: one directory holding MLX and MLX-C together, that is `lib/libmlx.a`, `lib/libmlxc.a`, `include/mlx/`, `include/mlx/c/` and `include/metal_cpp/`.
 - Python 3 only if you want to run the example that reads the JSON.
 
 ## Step 1: get an MLX prefix
@@ -19,7 +19,7 @@ On Linux with an NVIDIA GPU, the prefix holds MLX built with its CUDA backend; [
 ## Step 2: build the profiler
 
 ```sh
-git clone --branch v0.9.0 https://github.com/aosama/mlx-performance-profiler.git
+git clone --branch v0.10.0 https://github.com/aosama/mlx-performance-profiler.git
 cd mlx-performance-profiler
 cmake -S . -B build -DMLX_PREFIX=/path/to/mlx/prefix
 cmake --build build
