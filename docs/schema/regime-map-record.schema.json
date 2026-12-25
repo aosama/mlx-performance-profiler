@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aosama/mlx-performance-profiler/blob/main/docs/schema/regime-map-record.schema.json",
+  "title": "mlx-performance-profiler 2D adaptive regime-map record, schema version 2",
+  "description": "2D winner matrix, coarse-to-fine frontier cells, and synthesized piecewise dispatch rules emitted by mlx_perf_map_2d_regime_to_report (#130).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cells",
+    "dispatch_rules",
+    "evaluated_cell_count",
+    "frontier_cell_count",
+    "interpolated_cell_count",
+    "kind",
+    "schema_version",
+    "total_cell_count",
+    "variant_names",
+    "x_parameter_name",
+    "x_values",
+    "y_parameter_name",
+    "y_values"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "kind": { "const": "regime_map_2d" },
+    "x_parameter_name": { "type": "string" },
+    "y_parameter_name": { "type": "string" },
+    "x_values": { "type": "array", "items": { "type": "number" } },
+    "y_values": { "type": "array", "items": { "type": "number" } },
+    "variant_names": { "type": "array", "items": { "type": "string" } },
+    "total_cell_count": { "type": "integer", "minimum": 1 },
+    "evaluated_cell_count": { "type": "integer", "minimum": 1 },
+    "frontier_cell_count": { "type": "integer", "minimum": 0 },
+    "interpolated_cell_count": { "type": "integer", "minimum": 0 },
+    "dispatch_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["predicate", "segments", "x_max", "x_min"],
+        "properties": {
+          "x_min": { "type": "number" },
+          "x_max": { "type": "number" },
+          "predicate": { "type": "string" },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["variant_index", "variant_name", "y_max", "y_min"],
+              "properties": {
+                "y_min": { "type": "number" },
+                "y_max": { "type": "number" },
+                "variant_index": { "type": "integer", "minimum": 0 },
+                "variant_name": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "is_within_spread",
+          "max_abs_output_diff",
+          "round_count",
+          "rounds_winner_faster",
+          "runner_up_variant_index",
+          "sample_source",
+          "sign_test_p_value",
+          "speedup_vs_runner_up",
+          "variant_median_us",
+          "winning_variant_index",
+          "winning_variant_name",
+          "x_index",
+          "x_value",
+          "y_index",
+          "y_value"
+        ],
+        "properties": {
+          "x_index": { "type": "integer", "minimum": 0 },
+          "y_index": { "type": "integer", "minimum": 0 },
+          "x_value": { "type": "number" },
+          "y_value": { "type": "number" },
+          "sample_source": {
+            "type": "string",
+            "enum": ["frontier_full", "coarse_screened", "interpolated"]
+          },
+          "round_count": { "type": "integer", "minimum": 0 },
+          "variant_median_us": { "type": "array", "items": { "type": "number" } },
+          "winning_variant_index": { "type": "integer", "minimum": 0 },
+          "winning_variant_name": { "type": "string" },
+          "runner_up_variant_index": { "type": "integer", "minimum": 0 },
+          "is_within_spread": { "type": "boolean" },
+          "speedup_vs_runner_up": { "type": "number" },
+          "rounds_winner_faster": { "type": "integer", "minimum": 0 },
+          "sign_test_p_value": { "type": "number" },
+          "max_abs_output_diff": { "type": "number" }
+        }
+      }
+    }
+  }
+}

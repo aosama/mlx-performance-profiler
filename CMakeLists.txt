@@ -216,6 +216,8 @@ add_library(mlx_perf STATIC
     src/report_speculative_plan_section.cpp
     src/sweep_cliff_analysis.cpp
     src/crossover_finder.cpp
+    src/regime_map_2d.cpp
+    src/report_regime_map_page.cpp
     src/kernel_variant_sweep.cpp
     src/measurement_document.cpp
     src/measurement_file.cpp

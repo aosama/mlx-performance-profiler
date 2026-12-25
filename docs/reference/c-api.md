@@ -411,6 +411,26 @@ int mlx_perf_sweep_kernel_variants_to_report(
 
 Runs an interleaved template-parameter sweep over `baseline` plus `candidate_count` candidate variants, checks output agreement against `baseline`, annotates barrier-vs-SRAM tradeoffs, and writes `<output_directory>/<report_file_base>.json` and `.html`. `summary_out` may be `NULL`. Returns `0` on success.
 
+### mlx_perf_map_2d_regime_to_report
+
+```c
+int mlx_perf_map_2d_regime_to_report(const char* x_parameter_name,
+                                     const double* x_values,
+                                     size_t x_count,
+                                     const char* y_parameter_name,
+                                     const double* y_values,
+                                     size_t y_count,
+                                     const mlx_perf_2d_variant* variants,
+                                     size_t variant_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     const mlx_perf_regime_map_options* options,
+                                     mlx_perf_regime_map_summary* summary_out);
+```
+
+Maps the fastest variant across a 2D parameter grid (`x_values[0..x_count-1]` × `y_values[0..y_count-1]`, both strictly increasing) using coarse-to-fine adaptive frontier sampling, synthesizes a piecewise dispatch table, and writes `<output_directory>/<report_file_base>.json` (`"kind": "regime_map_2d"`) and `.html`. `options` and `summary_out` may be `NULL`. Returns `0` on success.
+
 ## Types
 
 ### mlx_perf_build_graph_fn
@@ -903,6 +923,59 @@ typedef struct mlx_perf_doctor_summary {
 ```
 
 Counts of discovered, ready, and tested MLX prefixes returned by `mlx_perf_doctor`.
+
+### mlx_perf_build_graph_for_2d_fn
+
+```c
+typedef int (*mlx_perf_build_graph_for_2d_fn)(mlx_vector_array fresh_outputs,
+                                              double x_value,
+                                              double y_value,
+                                              void* builder_payload);
+```
+
+Two-parameter graph builder callback used by `mlx_perf_map_2d_regime_to_report`.
+
+### mlx_perf_2d_variant
+
+```c
+typedef struct mlx_perf_2d_variant {
+  const char* variant_name;
+  mlx_perf_build_graph_for_2d_fn build_graph;
+  void* builder_payload;
+} mlx_perf_2d_variant;
+```
+
+One candidate implementation passed into `mlx_perf_map_2d_regime_to_report`.
+
+### mlx_perf_regime_map_options
+
+```c
+typedef struct mlx_perf_regime_map_options {
+  size_t struct_size;
+  int round_count;
+  int screening_round_count;
+  int disable_adaptive_sampling;
+  int allow_different_outputs;
+  double max_allowed_output_difference;
+} mlx_perf_regime_map_options;
+```
+
+Size-versioned options for `mlx_perf_map_2d_regime_to_report`. Zero-initialize and set `struct_size = sizeof(mlx_perf_regime_map_options)`. `round_count == 0` defaults to `12` full frontier rounds; `screening_round_count == 0` defaults to `min(4, round_count)`; `disable_adaptive_sampling == 0` enables coarse-to-fine frontier sampling by default.
+
+### mlx_perf_regime_map_summary
+
+```c
+typedef struct mlx_perf_regime_map_summary {
+  int variant_count;
+  int total_cell_count;
+  int evaluated_cell_count;
+  int frontier_cell_count;
+  int interpolated_cell_count;
+  int dispatch_rule_count;
+} mlx_perf_regime_map_summary;
+```
+
+Headline cell-evaluation and synthesized dispatch-rule counts returned by `mlx_perf_map_2d_regime_to_report`.
 
 ## Constants
 

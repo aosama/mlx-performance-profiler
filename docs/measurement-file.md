@@ -258,6 +258,18 @@ Written as `<base>.json` beside an N-way interleaved scaling sweep report (`mlx_
 | `machine_ceilings` | one shared before/after bracketing calibration for the whole sweep |
 | `points[]` | one record per point in caller order: `point_name`, `job_wall_us`, `gpu_span_us`, `host_submission_us` (each with `median`, `min`, `max`, quartiles, `samples`), `executed_node_count`, `total_bytes_read`, `total_bytes_written`, `total_arithmetic_ops`, aggregate `data_movement_share`, `arithmetic_share`, `limited_by`, `vs_baseline` (`delta_*`, `ratio_*` against `points[0]`), and `vs_previous` (marginal `delta_*`, `ratio_*` against the previous point; `null` for `points[0]`) |
 
+## The 2D adaptive regime-map record (`"kind": "regime_map_2d"`)
+
+Written as `<base>.json` beside a 2D regime-map heatmap and piecewise dispatch table (`mlx_perf_map_2d_regime_to_report`).
+
+| Field | Meaning |
+|---|---|
+| `schema_version`, `kind` | `2`, `"regime_map_2d"` |
+| `x_parameter_name`, `y_parameter_name`, `x_values[]`, `y_values[]`, `variant_names[]` | the two strictly increasing parameter axes and candidate variant names |
+| `total_cell_count`, `evaluated_cell_count`, `frontier_cell_count`, `interpolated_cell_count` | grid cell counts showing how many interior cells were interpolated from unanimous anchor corners versus probed with screening or full frontier rounds |
+| `dispatch_rules[]` | synthesized piecewise dispatch buckets (`x_min`, `x_max`, `predicate`, and ordered `segments[]` over `[y_min, y_max] -> variant_name`) |
+| `cells[]` | row-major cell verdicts (`x_index`, `y_index`, `x_value`, `y_value`, `sample_source`, `round_count`, `variant_median_us[]`, `winning_variant_index`, `winning_variant_name`, `runner_up_variant_index`, `is_within_spread`, `speedup_vs_runner_up`, `rounds_winner_faster`, `sign_test_p_value`, `max_abs_output_diff`) |
+
 ## The procedure comparison record (`"kind": "procedure_comparison"`)
 
 Written as `<base>.json` beside a procedure comparison page
