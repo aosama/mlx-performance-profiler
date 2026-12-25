@@ -98,6 +98,7 @@
         "text-outline-color": theme.page, "text-outline-width": 0.6, "text-outline-opacity": 0.55,
         "transition-property": "opacity, border-width", "transition-duration": "160ms" } },
       { selector: "node[kind = 'stage']", style: { "font-size": 12.5 } },
+      { selector: "node[kind = 'collapsed_chain']", style: { "border-style": "double", "border-width": 2.8 } },
       { selector: "node[kind = 'ghost']", style: { "border-style": "dashed", "background-opacity": 0.04,
         "color": theme.muted, "font-weight": 500 } },
       { selector: "node.focus", style: { "border-width": 3.5 } },

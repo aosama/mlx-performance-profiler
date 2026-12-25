@@ -47,6 +47,9 @@ struct SyntheticNodeSpec {
   double gpu_started_us = 0.0;
   double gpu_finished_us = 0.0;
   int previous_on_stream_position = -1;
+  std::vector<int> slice_start_indices = {};
+  std::vector<int> slice_end_indices = {};
+  std::vector<int> slice_strides = {};
 };
 
 inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
@@ -65,6 +68,9 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
   node.array_id = spec.array_id;
   node.primary_input_array_id = spec.primary_input_array_id;
   node.primary_input_bytes = spec.primary_input_bytes;
+  node.slice_start_indices = spec.slice_start_indices;
+  node.slice_end_indices = spec.slice_end_indices;
+  node.slice_strides = spec.slice_strides;
   node.work.bytes_read = spec.bytes_read > 0 ? spec.bytes_read : spec.output_bytes;
   node.work.bytes_written = spec.bytes_written > 0 ? spec.bytes_written : spec.output_bytes;
   node.work.is_arithmetic_counted = spec.is_arithmetic_counted;

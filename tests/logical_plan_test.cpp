@@ -247,6 +247,52 @@ void should_escape_hostile_strings_and_ignore_out_of_range_advisor_positions() {
   EXPECT_TRUE(panel_html.find("&lt;script&gt;alert(1)&lt;/script&gt;") != std::string::npos);
 }
 
+void should_fold_unrolled_slice_update_chain_into_serial_operator_and_preserve_tree_order() {
+  VariantMeasurement run;
+  add_test_node(run, "src", "RMSNorm", {8, 256}, 4096, 10.0, {});
+  int prev_update = -1;
+  for (int step = 0; step < 4; ++step) {
+    add_test_node(run, "s" + std::to_string(step), "Slice", {1, 256}, 512, 3.0, {0});
+    const int slice_pos = static_cast<int>(run.timeline_graph.nodes.size() - 1);
+    const std::vector<int> update_inputs =
+        prev_update >= 0 ? std::vector<int>{prev_update, slice_pos} : std::vector<int>{slice_pos};
+    add_test_node(run, "u" + std::to_string(step), "SliceUpdate", {16, 256}, 8192, 12.0,
+                  update_inputs);
+    prev_update = static_cast<int>(run.timeline_graph.nodes.size() - 1);
+  }
+  add_test_node(run, "out_proj", "QuantizedMatmul", {16, 256}, 8192, 40.0, {prev_update});
+  advisor_fixture::finalize_run(run);
+
+  AdvisorFinding chain_finding;
+  chain_finding.rule_id = "unrolled_slice_update_chain";
+  chain_finding.severity = AdvisorSeverity::warning;
+  chain_finding.title = "Unrolled chain of 4 sequential SliceUpdate ops";
+  chain_finding.node_positions = {1, 2, 3, 4, 5, 6, 7, 8};
+
+  const LogicalPlan plan = lift_for_run(run, {chain_finding});
+  // 10 physical ops (1 RMSNorm + 4*(Slice+SliceUpdate) + 1 QuantizedMatmul) -> 3 logical ops.
+  EXPECT_TRUE(plan.physical_node_count == 10);
+  EXPECT_TRUE(plan.nodes.size() == 3);
+  EXPECT_TRUE(plan.nodes[1].relational_label == "SerialSliceUpdateChain × 4");
+  EXPECT_TRUE(plan.nodes[1].primitive_summary == "4x Slice + 4x SliceUpdate");
+  EXPECT_TRUE(plan.nodes[1].node_positions.size() == 8);
+  EXPECT_TRUE(plan.nodes[1].gpu_time_microseconds >= 59.9);
+  EXPECT_TRUE(plan.nodes[1].advisor_annotations.size() == 1);
+  EXPECT_TRUE(plan.nodes[1].advisor_annotations[0].rule_id == "unrolled_slice_update_chain");
+  // Parent tree links: src (0) -> SerialSliceUpdateChain (1) -> out_proj (2).
+  EXPECT_TRUE(plan.nodes[0].parent_logical_id == 1);
+  EXPECT_TRUE(plan.nodes[1].parent_logical_id == 2);
+
+  // Boundary negative: a 3-step SliceUpdate sequence stays unfolded.
+  VariantMeasurement short_run;
+  add_test_node(short_run, "u0", "SliceUpdate", {16, 256}, 8192, 10.0, {});
+  add_test_node(short_run, "u1", "SliceUpdate", {16, 256}, 8192, 10.0, {0});
+  add_test_node(short_run, "u2", "SliceUpdate", {16, 256}, 8192, 10.0, {1});
+  advisor_fixture::finalize_run(short_run);
+  const LogicalPlan short_plan = lift_for_run(short_run, {});
+  EXPECT_TRUE(short_plan.nodes.size() == 3);
+}
+
 } // namespace
 
 int main() {
@@ -257,5 +303,6 @@ int main() {
       TEST_CASE(should_classify_mixed_workload_when_both_single_and_multi_row_ops_appear),
       TEST_CASE(should_classify_custom_metal_kernels_collapse_views_and_preserve_4d_transpose_rows),
       TEST_CASE(should_escape_hostile_strings_and_ignore_out_of_range_advisor_positions),
+      TEST_CASE(should_fold_unrolled_slice_update_chain_into_serial_operator_and_preserve_tree_order),
   });
 }

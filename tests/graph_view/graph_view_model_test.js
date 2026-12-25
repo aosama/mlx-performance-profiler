@@ -262,3 +262,64 @@ test("should_decode_embedded_v1_skeleton_and_lazily_expand_node_details_on_deman
   assert.equal(resolved.wall_us, 30.0);
   assert.equal(resolved.kernel_dispatches[0].kernel_function_name, "qmv_fast_f16");
 });
+
+test("should_collapse_four_or_more_chained_slice_updates_and_expand_on_demand", () => {
+  const nodes = [
+    nodeRecord(0, { op_name: "Add", output_bytes: 1024, compute_us: 10 }),
+    nodeRecord(1, { op_name: "Slice", output_bytes: 256, input_positions: [0], compute_us: 2 }),
+    nodeRecord(2, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [1], compute_us: 8 }),
+    nodeRecord(3, { op_name: "Slice", output_bytes: 256, input_positions: [0], compute_us: 2 }),
+    nodeRecord(4, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [2, 3], compute_us: 8 }),
+    nodeRecord(5, { op_name: "Slice", output_bytes: 256, input_positions: [0], compute_us: 2 }),
+    nodeRecord(6, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [4, 5], compute_us: 8 }),
+    nodeRecord(7, { op_name: "Slice", output_bytes: 256, input_positions: [0], compute_us: 2 }),
+    nodeRecord(8, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [6, 7], compute_us: 8 }),
+    nodeRecord(9, { op_name: "MatMul", output_bytes: 4096, input_positions: [8], compute_us: 25 }),
+  ];
+  const stages = [
+    stageRecord(0, [0], 10),
+    stageRecord(1, [1, 2, 3, 4, 5, 6, 7, 8], 40),
+    stageRecord(2, [9], 25),
+  ];
+  const graphModel = graphView.buildGraphModel({ nodes: nodes, stages: stages });
+  const collapsedElements = graphView.buildNodeElements(graphModel, null);
+  const collapsedNodes = elementsOfGroup(collapsedElements, "nodes");
+  // 10 nodes (Add + 4*(Slice+SliceUpdate) + MatMul) collapse into 3 visible nodes: n0, n2, n9.
+  assert.deepEqual(collapsedNodes.map((n) => n.data.id), ["n0", "n2", "n9"]);
+  const superNode = collapsedNodes[1];
+  assert.equal(superNode.data.kind, "collapsed_chain");
+  assert.equal(superNode.data.sliceUpdateCount, 4);
+  assert.equal(superNode.data.feederSliceCount, 4);
+  assert.equal(superNode.data.cost, 40);
+  assert.match(superNode.data.caption, /SerialSliceUpdateChain ×4/);
+  // Every collapsed member maps to representative head position 2 for Advisor highlights.
+  for (const memberPos of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    assert.equal(graphModel.collapsedPositionToRepresentative[memberPos], 2);
+  }
+  const collapsedEdges = elementsOfGroup(collapsedElements, "edges");
+  assert.deepEqual(collapsedEdges.map((e) => [e.data.source, e.data.target, e.data.bytes]),
+                   [["n0", "n2", 1024], ["n2", "n9", 4096]]);
+
+  // Stage drill-down rewires ghost edges from/to the collapsed chain representative n2.
+  const drillElements = graphView.buildStageDrillDownElements(graphModel, 1);
+  const drillEdges = elementsOfGroup(drillElements, "edges").map((e) => [e.data.source, e.data.target]);
+  assert.deepEqual(drillEdges, [["from0", "n2"], ["n2", "to2"]]);
+
+  // One-click expansion restores all 10 individual nodes.
+  graphModel.expandedChainHeads.add(2);
+  const expandedElements = graphView.buildNodeElements(graphModel, null);
+  assert.equal(elementsOfGroup(expandedElements, "nodes").length, 10);
+  assert.equal(graphModel.positionToExpandedChainHead[8], 2);
+});
+
+test("should_not_collapse_three_step_slice_update_chain_below_threshold", () => {
+  const nodes = [
+    nodeRecord(0, { op_name: "SliceUpdate", output_bytes: 4096 }),
+    nodeRecord(1, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [0] }),
+    nodeRecord(2, { op_name: "SliceUpdate", output_bytes: 4096, input_positions: [1] }),
+  ];
+  const graphModel = graphView.buildGraphModel({ nodes: nodes });
+  const elements = graphView.buildNodeElements(graphModel, null);
+  assert.equal(elementsOfGroup(elements, "nodes").length, 3);
+  assert.deepEqual(graphModel.collapsedPositionToRepresentative, {});
+});

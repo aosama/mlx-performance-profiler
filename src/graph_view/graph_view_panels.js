@@ -83,14 +83,54 @@
     if (stageRecord) { facts.push(["stage", stageRecord.stage_name]); }
     var compactNote = graphModel.hoverPayloadsOmitted
       ? "<p class=\"gv-note\">Per-node hover details omitted (compact report).</p>" : "";
+    var expandedHead = graphModel.positionToExpandedChainHead &&
+                       graphModel.positionToExpandedChainHead[nodeRecord.position];
+    var collapseButton = expandedHead !== undefined
+      ? "<p><button type=\"button\" class=\"gv-chain-toggle\" data-action=\"collapse-chain\"" +
+        " data-chain-head=\"" + expandedHead + "\">Collapse SliceUpdate chain</button></p>" : "";
     return "<h4>" + escapeHtml(nodeRecord.op_name || nodeRecord.label) + " <small>" +
            escapeHtml(nodeRecord.label) + "</small></h4>" +
            renderClassification(isTimedByStage ? stageRecord.classification : nodeRecord.classification,
                                 isTimedByStage ? " (its stage)" : "") +
            renderFacts(facts) + renderSliceBreakdown(isTimedByStage ? stageRecord : nodeRecord, theme) +
-           renderLaunches(nodeRecord, graphModel.gpuCoreCount) + compactNote +
+           renderLaunches(nodeRecord, graphModel.gpuCoreCount) + compactNote + collapseButton +
            (isTimedByStage ? "<p class=\"gv-note\">Timed as part of its stage: the bar is the stage's," +
                              " \"run alone\" is this node by itself.</p>" : "");
+  }
+
+  function describeCollapsedChainHtml(graphModel, elementData, theme) {
+    var headNode = graphModel.positionToNode[elementData.chainHeadPosition] || {};
+    var tailNode = graphModel.positionToNode[elementData.tailPosition] || headNode;
+    var summedSlices = { wall_us: 0 };
+    graphView.SLICE_FIELDS.forEach(function (field) { summedSlices[field[0]] = 0; });
+    (elementData.memberPositions || []).forEach(function (pos) {
+      var member = graphView.resolveNodeDetails
+        ? graphView.resolveNodeDetails(graphModel, pos) : graphModel.positionToNode[pos];
+      if (!member || typeof member.wall_us !== "number") { return; }
+      summedSlices.wall_us += member.wall_us;
+      graphView.SLICE_FIELDS.forEach(function (field) {
+        summedSlices[field[0]] += member[field[0]] || 0;
+      });
+    });
+    var facts = [
+      ["SliceUpdate ops", String(elementData.sliceUpdateCount)],
+      ["combined cost", formatMicroseconds(elementData.cost)],
+      ["destination", graphView.formatBytes(elementData.destinationBytes)],
+      ["stream", String(elementData.streamIndex || 0)]
+    ];
+    if (elementData.feederSliceCount > 0) {
+      facts.splice(1, 0, ["folded Slice ops", String(elementData.feederSliceCount)]);
+    }
+    return "<h4>SerialSliceUpdateChain ×" + elementData.sliceUpdateCount + " <small>" +
+           escapeHtml((headNode.label || "") + "…" + (tailNode.label || "")) + "</small></h4>" +
+           renderClassification(elementData.classification) + renderFacts(facts) +
+           renderSliceBreakdown(summedSlices, theme) +
+           "<p class=\"gv-note\">Unrolled serial slot/row update chain (" +
+           (elementData.memberPositions ? elementData.memberPositions.length : elementData.sliceUpdateCount) +
+           " collapsed nodes).</p>" +
+           "<p><button type=\"button\" class=\"gv-chain-toggle\" data-action=\"expand-chain\"" +
+           " data-chain-head=\"" + elementData.chainHeadPosition + "\">Expand " +
+           elementData.sliceUpdateCount + " SliceUpdate nodes</button></p>";
   }
 
   function describeStageHtml(stageRecord, theme) {
@@ -101,6 +141,9 @@
   }
 
   graphView.describeElementHtml = function (graphModel, theme, elementData) {
+    if (elementData.kind === "collapsed_chain") {
+      return describeCollapsedChainHtml(graphModel, elementData, theme);
+    }
     if (elementData.kind === "stage") {
       return describeStageHtml(graphModel.stageRecords[elementData.stagePosition], theme);
     }

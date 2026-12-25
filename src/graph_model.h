@@ -37,6 +37,11 @@ struct GraphNode {
   // evaluated leaf outside GpuTimeline::nodes) for parent-buffer lineage.
   std::uintptr_t primary_input_array_id = 0;
   size_t primary_input_bytes = 0;
+  // Static slice bounds captured before evaluation detaches primitives (#127)
+  // for Slice and SliceUpdate*; empty for other primitives or input leaves.
+  std::vector<int> slice_start_indices;
+  std::vector<int> slice_end_indices;
+  std::vector<int> slice_strides;
   // A custom Metal kernel reports the primitive name "CustomKernel" whatever
   // it computes; this is MLX's name for the kernel, "custom_kernel_" + the
   // author's name (+ a template-argument hash), empty for other primitives,

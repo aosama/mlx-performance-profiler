@@ -147,3 +147,24 @@ test("should_note_omitted_hover_payloads_in_compact_embedded_report", () => {
   assert.match(cardHtml, /Per-node hover details omitted \(compact report\)/);
   assert.doesNotMatch(cardHtml, /<td>shape<\/td>/);
 });
+
+test("should_describe_collapsed_slice_update_chain_with_expand_and_collapse_actions", () => {
+  const nodes = [
+    timedNode({ position: 0, label: "U0", op_name: "SliceUpdate", output_bytes: 4096, wall_us: 10, compute_us: 8, wait_on_host_us: 2 }),
+    timedNode({ position: 1, label: "U1", op_name: "SliceUpdate", output_bytes: 4096, input_positions: [0], wall_us: 10, compute_us: 8, wait_on_host_us: 2 }),
+    timedNode({ position: 2, label: "U2", op_name: "SliceUpdate", output_bytes: 4096, input_positions: [1], wall_us: 10, compute_us: 8, wait_on_host_us: 2 }),
+    timedNode({ position: 3, label: "U3", op_name: "SliceUpdate", output_bytes: 4096, input_positions: [2], wall_us: 10, compute_us: 8, wait_on_host_us: 2 }),
+  ];
+  const graphModel = graphView.buildGraphModel({ nodes: nodes });
+  const collapsedNode = graphView.buildNodeElements(graphModel, null)[0];
+  const collapsedHtml = graphView.describeElementHtml(graphModel, THEME, collapsedNode.data);
+  assert.match(collapsedHtml, /SerialSliceUpdateChain ×4/);
+  assert.match(collapsedHtml, /U0…U3/);
+  assert.match(collapsedHtml, /data-action="expand-chain" data-chain-head="0"/);
+  assert.match(collapsedHtml, /<td>wall<\/td><td>40\.0 µs<\/td>/);
+
+  graphModel.expandedChainHeads.add(0);
+  graphView.buildNodeElements(graphModel, null);
+  const memberHtml = graphView.describeElementHtml(graphModel, THEME, { kind: "node", position: 2 });
+  assert.match(memberHtml, /data-action="collapse-chain" data-chain-head="0"/);
+});
