@@ -17,6 +17,7 @@
 #include "advisor_rules/sparse_gather_amplification_rule.h"
 #include "advisor_rules/strided_copy_and_tiny_chain_rule.h"
 #include "advisor_rules/topk_over_materialization_rule.h"
+#include "advisor_rules/unrolled_slice_update_rule.h"
 #include "advisor_rules/whole_stage_fusion_rule.h"
 #include "dispatch_occupancy.h"
 #include "timed_unit_work.h"
@@ -190,6 +191,7 @@ std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_c
     evaluate_overlapping_slice_hoist_rule(advisor_context, findings);
     evaluate_memory_access_path_rule(advisor_context, findings);
     evaluate_buffer_donation_rule(advisor_context, findings);
+    evaluate_unrolled_slice_update_rule(advisor_context, findings);
     evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
     evaluate_occupancy_cliff_rule(advisor_context, findings);
     evaluate_gemm_fusion_readiness_rule(advisor_context, findings);

@@ -220,6 +220,7 @@
 
   function showOverview(viewState) {
     var graphModel = viewState.graphModel;
+    viewState.currentStagePosition = null;
     viewState.isShowingStages = graphModel.isStageTimed && viewState.overviewMode === "stages";
     if (viewState.isShowingStages) {
       var stageElements = graphView.buildStageElements(graphModel);
@@ -236,6 +237,7 @@
 
   function openStage(viewState, stagePosition) {
     var stageRecord = viewState.graphModel.stageRecords[stagePosition];
+    viewState.currentStagePosition = stagePosition;
     viewState.isShowingStages = false;
     showElements(viewState, graphView.buildStageDrillDownElements(viewState.graphModel, stagePosition),
                  "<a href=\"#\" data-action=\"overview\">All stages</a> › <b>" +
@@ -279,6 +281,18 @@
     cy.on("viewport", function () { viewState.tooltip.hidden = true; });
   }
 
+  function toggleChainExpansion(viewState, chainHeadPosition, shouldExpand) {
+    var expanded = viewState.graphModel.expandedChainHeads;
+    if (!expanded) { expanded = viewState.graphModel.expandedChainHeads = new Set(); }
+    if (shouldExpand) { expanded.add(chainHeadPosition); }
+    else { expanded.delete(chainHeadPosition); }
+    if (typeof viewState.currentStagePosition === "number") {
+      openStage(viewState, viewState.currentStagePosition);
+    } else {
+      showOverview(viewState);
+    }
+  }
+
   function onToolbarClick(viewState, clickEvent) {
     var actionElement = clickEvent.target.closest("[data-action], [data-mode]");
     if (!actionElement) { return; }
@@ -290,6 +304,9 @@
     else if (action === "fit") { fitAll(viewState); }
     else if (action === "fullscreen") { toggleFullscreen(viewState); }
     else if (action === "png") { downloadPng(viewState); }
+    else if (action === "expand-chain" || action === "collapse-chain") {
+      toggleChainExpansion(viewState, Number(actionElement.getAttribute("data-chain-head")), action === "expand-chain");
+    }
   }
 
   function onKeyDown(viewState, keyEvent) {
@@ -368,12 +385,18 @@
   // same things a reader can do with the toolbar. A view of up to
   // LARGE_GRAPH_NODE_COUNT nodes is laid out before each call returns; a
   // larger one a moment later.
+  function resolveDisplayedPosition(graphModel, position) {
+    var mapping = graphModel && graphModel.collapsedPositionToRepresentative;
+    return mapping && mapping[position] !== undefined ? mapping[position] : position;
+  }
+
   function applyNodeHighlights(viewState, nodePositions) {
     var cy = viewState.cy;
     clearHighlights(viewState);
     var matchedNodes = cy.collection();
     nodePositions.forEach(function (position) {
-      var cyNode = cy.getElementById("n" + position);
+      var displayedPosition = resolveDisplayedPosition(viewState.graphModel, position);
+      var cyNode = cy.getElementById("n" + displayedPosition);
       if (cyNode && cyNode.length > 0) { matchedNodes = matchedNodes.union(cyNode); }
     });
     if (matchedNodes.length === 0) {
@@ -392,7 +415,8 @@
   function highlightNodePositions(viewState, nodePositions) {
     if (!Array.isArray(nodePositions) || nodePositions.length === 0) { return; }
     var hasMissingNode = nodePositions.some(function (position) {
-      return viewState.cy.getElementById("n" + position).length === 0;
+      var displayedPosition = resolveDisplayedPosition(viewState.graphModel, position);
+      return viewState.cy.getElementById("n" + displayedPosition).length === 0;
     });
     // Switch to all-nodes view when currently showing stages or a single-stage drill-down.
     if (viewState.isShowingStages || (hasMissingNode && viewState.graphModel.isStageTimed)) {

@@ -8,10 +8,17 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace mlx_perf {
 namespace {
+
+constexpr std::size_t MIN_SERIAL_SLICE_UPDATE_CHAIN = 4;
+
+bool is_slice_update_op_name(const std::string& op_name) {
+  return op_name.rfind("SliceUpdate", 0) == 0;
+}
 
 bool is_projection_op(const std::string& op_name) {
   return op_name == "Matmul" || op_name == "MatMul" || op_name == "QuantizedMatmul" ||
@@ -271,7 +278,13 @@ void accumulate_logical_metrics(const PlanAdvisorContext& advisor_context,
     }
     const GraphNode* graph_node = advisor_context.gpu_timeline.nodes[position].node;
     if (graph_node != nullptr) {
-      total_bytes += static_cast<std::uint64_t>(graph_node->output_bytes);
+      const bool donated_in_place =
+          graph_node->work.is_slice_update &&
+          graph_node->work.donation_status == BufferDonationStatus::donated_in_place &&
+          graph_node->work.bytes_written > 0;
+      total_bytes += donated_in_place
+          ? graph_node->work.bytes_written
+          : static_cast<std::uint64_t>(graph_node->output_bytes);
     }
   }
   logical_node.gpu_time_microseconds = total_microseconds;
@@ -485,6 +498,99 @@ std::vector<int> collect_view_pipeline(const PlanAdvisorContext& advisor_context
   return pipeline;
 }
 
+struct SerialUpdateChainGroup {
+  std::vector<int> member_positions;
+  std::size_t slice_update_count = 0;
+  std::size_t feeder_slice_count = 0;
+};
+
+struct PrecomputedSerialChains {
+  std::vector<int> member_to_tail_position;
+  std::unordered_map<int, SerialUpdateChainGroup> tail_to_group;
+};
+
+int find_upstream_chain_slice_update(const PlanAdvisorContext& advisor_context, int consumer_pos) {
+  const auto& nodes = advisor_context.gpu_timeline.nodes;
+  const GraphNode* consumer = nodes[consumer_pos].node;
+  if (consumer == nullptr || !is_slice_update_op_name(consumer->op_name)) {
+    return -1;
+  }
+  int matched = -1;
+  for (const int input_pos : nodes[consumer_pos].input_positions) {
+    if (input_pos < 0 || static_cast<std::size_t>(input_pos) >= nodes.size()) {
+      continue;
+    }
+    const GraphNode* producer = nodes[input_pos].node;
+    if (producer == nullptr || producer->op_name != consumer->op_name ||
+        producer->output_bytes != consumer->output_bytes ||
+        advisor_context.node_position_to_consumers[input_pos].size() != 1) {
+      continue;
+    }
+    if (consumer->primary_input_array_id != 0 && producer->array_id != 0 &&
+        consumer->primary_input_array_id != producer->array_id) {
+      continue;
+    }
+    if (matched != -1) {
+      return -1;
+    }
+    matched = input_pos;
+  }
+  return matched;
+}
+
+// Pre-identifies k >= 4 linear SliceUpdate chains (and dedicated single-consumer
+// feeder Slice nodes), anchoring emission at the chain's tail position so every
+// external producer keeps a smaller logical_id than the folded chain (#127).
+PrecomputedSerialChains find_serial_slice_update_chains(
+    const PlanAdvisorContext& advisor_context) {
+  const auto& nodes = advisor_context.gpu_timeline.nodes;
+  PrecomputedSerialChains serial_chains;
+  serial_chains.member_to_tail_position.assign(nodes.size(), -1);
+  for (int pos = 0; pos < static_cast<int>(nodes.size()); ++pos) {
+    if (nodes[pos].node == nullptr || !is_slice_update_op_name(nodes[pos].node->op_name) ||
+        find_upstream_chain_slice_update(advisor_context, pos) != -1) {
+      continue;
+    }
+    std::vector<int> updates{pos};
+    int cur = pos;
+    while (advisor_context.node_position_to_consumers[cur].size() == 1) {
+      const int next = advisor_context.node_position_to_consumers[cur].front();
+      if (find_upstream_chain_slice_update(advisor_context, next) != cur) {
+        break;
+      }
+      updates.push_back(next);
+      cur = next;
+    }
+    if (updates.size() < MIN_SERIAL_SLICE_UPDATE_CHAIN) {
+      continue;
+    }
+    SerialUpdateChainGroup group;
+    group.slice_update_count = updates.size();
+    for (std::size_t idx = 0; idx < updates.size(); ++idx) {
+      const int update_pos = updates[idx];
+      const int prev_pos = idx > 0 ? updates[idx - 1] : -1;
+      for (const int input_pos : nodes[update_pos].input_positions) {
+        if (input_pos != prev_pos && input_pos >= 0 &&
+            static_cast<std::size_t>(input_pos) < nodes.size() &&
+            nodes[input_pos].node != nullptr && nodes[input_pos].node->op_name == "Slice" &&
+            advisor_context.node_position_to_consumers[input_pos].size() == 1 &&
+            serial_chains.member_to_tail_position[input_pos] == -1) {
+          group.member_positions.push_back(input_pos);
+          ++group.feeder_slice_count;
+        }
+      }
+      group.member_positions.push_back(update_pos);
+    }
+    std::sort(group.member_positions.begin(), group.member_positions.end());
+    const int tail_pos = updates.back();
+    for (const int member : group.member_positions) {
+      serial_chains.member_to_tail_position[member] = tail_pos;
+    }
+    serial_chains.tail_to_group.emplace(tail_pos, std::move(group));
+  }
+  return serial_chains;
+}
+
 // Connects each logical node to its primary downstream consumer logical node
 // and assigns tree depths from the roots (top-down EXPLAIN ANALYZE style).
 void assign_parent_and_depths(const PlanAdvisorContext& advisor_context,
@@ -581,11 +687,48 @@ LogicalPlan lift_logical_plan(const PlanAdvisorContext& advisor_context,
   plan.workload_phase = classify_workload_phase(gpu_timeline, max_observed_rows);
   plan.workload_summary = build_workload_summary(plan.workload_phase, max_observed_rows);
 
+  const PrecomputedSerialChains serial_chains =
+      find_serial_slice_update_chains(advisor_context);
   std::vector<bool> is_claimed(gpu_timeline.nodes.size(), false);
   std::vector<int> physical_to_logical(gpu_timeline.nodes.size(), -1);
 
   for (std::size_t position = 0; position < gpu_timeline.nodes.size(); ++position) {
     if (is_claimed[position] || gpu_timeline.nodes[position].node == nullptr) {
+      continue;
+    }
+    const int chain_tail = serial_chains.member_to_tail_position[position];
+    if (chain_tail >= 0 && chain_tail != static_cast<int>(position)) {
+      continue;
+    }
+    if (chain_tail == static_cast<int>(position)) {
+      const SerialUpdateChainGroup& chain_group = serial_chains.tail_to_group.at(chain_tail);
+      LogicalPlanNode chain_node;
+      chain_node.logical_id = static_cast<int>(plan.nodes.size());
+      chain_node.kind = LogicalOperatorKind::row_map;
+      chain_node.node_positions = chain_group.member_positions;
+      chain_node.relational_label =
+          "SerialSliceUpdateChain × " + std::to_string(chain_group.slice_update_count);
+      chain_node.relational_description =
+          "Unrolled serial slot/row update chain (" +
+          std::to_string(chain_group.slice_update_count) + " sequential SliceUpdate ops" +
+          (chain_group.feeder_slice_count > 0
+               ? " + " + std::to_string(chain_group.feeder_slice_count) + " feeder Slice ops"
+               : "") +
+          ")";
+      chain_node.primitive_summary =
+          chain_group.feeder_slice_count > 0
+              ? std::to_string(chain_group.feeder_slice_count) + "x Slice + " +
+                    std::to_string(chain_group.slice_update_count) + "x SliceUpdate"
+              : std::to_string(chain_group.slice_update_count) + "x SliceUpdate";
+      chain_node.rows_in = infer_rows_in(gpu_timeline, chain_group.member_positions);
+      chain_node.rows_out = infer_rows_out(
+          gpu_timeline, chain_group.member_positions, chain_node.kind, chain_node.rows_in);
+      accumulate_logical_metrics(advisor_context, chain_node);
+      for (const int member_position : chain_group.member_positions) {
+        is_claimed[member_position] = true;
+        physical_to_logical[member_position] = chain_node.logical_id;
+      }
+      plan.nodes.push_back(std::move(chain_node));
       continue;
     }
     const GraphNode& start_node = *gpu_timeline.nodes[position].node;

@@ -48,6 +48,8 @@ void describe_output(const array& node, GraphNode& captured_node) {
 // read through the object's own vtable and needs no exported symbol, and the
 // Itanium C++ ABI both macOS and Linux use mangles the class the same way.
 constexpr const char* CUSTOM_KERNEL_MANGLED_CLASS_NAME = "N3mlx4core4fast12CustomKernelE";
+constexpr std::string_view SLICE_MANGLED_CLASS_NAME = "N3mlx4core5SliceE";
+constexpr std::string_view SLICE_UPDATE_MANGLED_CLASS_NAME = "N3mlx4core11SliceUpdateE";
 
 std::string read_kernel_name(const mlx::core::Primitive& node_primitive) {
   if (CUSTOM_KERNEL_PRIMITIVE_NAME != node_primitive.name() ||
@@ -56,6 +58,26 @@ std::string read_kernel_name(const mlx::core::Primitive& node_primitive) {
   }
   const auto& custom_kernel = static_cast<const mlx::core::fast::CustomKernel&>(node_primitive);
   return std::get<0>(custom_kernel.state());
+}
+
+void read_slice_bounds(const mlx::core::Primitive& node_primitive, GraphNode& captured_node) {
+  const std::string_view mangled_name(typeid(node_primitive).name());
+  if (mangled_name == SLICE_MANGLED_CLASS_NAME) {
+    const auto& [starts, ends, strides] =
+        static_cast<const mlx::core::Slice&>(node_primitive).state();
+    captured_node.slice_start_indices.assign(starts.begin(), starts.end());
+    captured_node.slice_end_indices.assign(ends.begin(), ends.end());
+    captured_node.slice_strides.assign(strides.begin(), strides.end());
+    return;
+  }
+  if (mangled_name == SLICE_UPDATE_MANGLED_CLASS_NAME) {
+    const auto& [reduce_type, starts, ends, strides] =
+        static_cast<const mlx::core::SliceUpdate&>(node_primitive).state();
+    (void)reduce_type;
+    captured_node.slice_start_indices.assign(starts.begin(), starts.end());
+    captured_node.slice_end_indices.assign(ends.begin(), ends.end());
+    captured_node.slice_strides.assign(strides.begin(), strides.end());
+  }
 }
 
 // Available arrays carry exact MLX stride flags. Unevaluated views (Transpose,
@@ -91,6 +113,7 @@ GraphNode build_node(const array& node, NodeNamer& plan_namer) {
     captured_node.op_name = node.primitive().name();
     captured_node.stream_index = node.primitive().stream().index;
     captured_node.kernel_name = read_kernel_name(node.primitive());
+    read_slice_bounds(node.primitive(), captured_node);
     captured_node.work = estimate_node_work(node);
     const auto& inputs = node.inputs();
     if (!inputs.empty()) {

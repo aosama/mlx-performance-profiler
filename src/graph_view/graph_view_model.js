@@ -34,6 +34,7 @@
   // Long fused names ("CompiledExpBroadcastBroadcastAddAsType…") would make
   // boxes too wide to lay out; the full name is in the tooltip.
   var MAX_DISPLAYED_OP_NAME_LENGTH = 26;
+  var MIN_COLLAPSED_SLICE_UPDATE_CHAIN = 4;
 
   graphView.formatMicroseconds = function (microseconds) {
     if (typeof microseconds !== "number" || isNaN(microseconds)) { return "n/a"; }
@@ -156,6 +157,9 @@
       positionToNode: positionToNode,
       nodeToStage: nodeToStage,
       hoverPayloadsOmitted: Boolean(isEmbedded && measurementDocument.hover_payloads_omitted),
+      expandedChainHeads: new Set(),
+      collapsedPositionToRepresentative: {},
+      positionToExpandedChainHead: {},
       _stringTable: stringTable,
       _nodeDetailsStore: isEmbedded && Array.isArray(measurementDocument.node_details)
         ? measurementDocument.node_details : null,
@@ -231,29 +235,190 @@
     }, 0);
   }
 
+  function isSliceUpdateRecord(nodeRecord) {
+    return Boolean(nodeRecord && typeof nodeRecord.op_name === "string" &&
+                   nodeRecord.op_name.indexOf("SliceUpdate") === 0);
+  }
+
+  // Finds linear single-consumer SliceUpdate chains of length k >= 4 among
+  // `shownRecords`, plus dedicated single-consumer feeder Slice ops (#127).
+  function detectSliceUpdateChains(shownRecords) {
+    var byPos = {};
+    var consumerCounts = {};
+    var soleConsumers = {};
+    shownRecords.forEach(function (rec) {
+      byPos[rec.position] = rec;
+      consumerCounts[rec.position] = 0;
+    });
+    shownRecords.forEach(function (rec) {
+      new Set(rec.input_positions || []).forEach(function (producerPos) {
+        if (!byPos[producerPos]) { return; }
+        consumerCounts[producerPos] += 1;
+        soleConsumers[producerPos] = rec.position;
+      });
+    });
+    function previousUpdatePos(consumerRec) {
+      if (!isSliceUpdateRecord(consumerRec)) { return -1; }
+      var matched = -1;
+      new Set(consumerRec.input_positions || []).forEach(function (inputPos) {
+        var producer = byPos[inputPos];
+        if (!isSliceUpdateRecord(producer) || producer.op_name !== consumerRec.op_name ||
+            producer.output_bytes !== consumerRec.output_bytes ||
+            producer.stream_index !== consumerRec.stream_index ||
+            consumerCounts[inputPos] !== 1) { return; }
+        matched = matched === -1 ? inputPos : -2;
+      });
+      return matched >= 0 ? matched : -1;
+    }
+    var chains = [];
+    var claimedFeeders = new Set();
+    shownRecords.forEach(function (rec) {
+      if (!isSliceUpdateRecord(rec) || previousUpdatePos(rec) !== -1) { return; }
+      var updates = [rec];
+      for (var cur = rec; consumerCounts[cur.position] === 1; ) {
+        var nextRec = byPos[soleConsumers[cur.position]];
+        if (!nextRec || previousUpdatePos(nextRec) !== cur.position) { break; }
+        updates.push(nextRec);
+        cur = nextRec;
+      }
+      if (updates.length < MIN_COLLAPSED_SLICE_UPDATE_CHAIN) { return; }
+      var feeders = [];
+      updates.forEach(function (updateRec, index) {
+        var prevPos = index > 0 ? updates[index - 1].position : -1;
+        new Set(updateRec.input_positions || []).forEach(function (inputPos) {
+          var feeder = byPos[inputPos];
+          if (inputPos !== prevPos && feeder && feeder.op_name === "Slice" &&
+              feeder.stream_index === rec.stream_index && consumerCounts[inputPos] === 1 &&
+              !claimedFeeders.has(inputPos)) {
+            claimedFeeders.add(inputPos);
+            feeders.push(feeder);
+          }
+        });
+      });
+      chains.push({ headPosition: rec.position, tailRecord: updates[updates.length - 1],
+                    updates: updates, feeders: feeders,
+                    members: updates.concat(feeders).sort(function (a, b) { return a.position - b.position; }) });
+    });
+    return chains;
+  }
+
+  function collapsedChainElement(chain, maximumCost, gpuCoreCount) {
+    var totalCost = 0;
+    var totalMemberBytes = 0;
+    var lowestCoverage = -1;
+    var underfillingCount = 0;
+    var costPrefix = "";
+    var searchTokens = ["serialsliceupdatechain"];
+    chain.members.forEach(function (member) {
+      var memberCost = graphView.describeNodeCost(member);
+      totalCost += memberCost.microseconds;
+      if (!costPrefix && memberCost.prefix) { costPrefix = memberCost.prefix; }
+      totalMemberBytes += member.output_bytes || 0;
+      var launches = graphView.describeNodeLaunches(member, gpuCoreCount);
+      if (launches) {
+        underfillingCount += launches.underfillingLaunchCount;
+        if (launches.lowestCoverage >= 0) {
+          lowestCoverage = lowestCoverage < 0 ? launches.lowestCoverage
+            : Math.min(lowestCoverage, launches.lowestCoverage);
+        }
+      }
+      searchTokens.push(member.op_name || "", member.kernel_name || "", member.label || "", launchSearchText(member));
+    });
+    var displayName = "SerialSliceUpdateChain ×" + chain.updates.length;
+    var cannotFillGpu = underfillingCount > 0;
+    return { group: "nodes", data: {
+      id: "n" + chain.headPosition, kind: "collapsed_chain",
+      order: chain.tailRecord.position, position: chain.headPosition,
+      chainHeadPosition: chain.headPosition, tailPosition: chain.tailRecord.position,
+      sliceUpdateCount: chain.updates.length, feederSliceCount: chain.feeders.length,
+      memberPositions: chain.members.map(function (member) { return member.position; }),
+      destinationBytes: chain.tailRecord.output_bytes, totalMemberOutputBytes: totalMemberBytes,
+      caption: displayName + "\n" + costPrefix + graphView.formatMicroseconds(totalCost) +
+               " · " + graphView.formatBytes(chain.tailRecord.output_bytes) +
+               (cannotFillGpu ? "\n⚠ " + underfillingCount + (underfillingCount === 1 ? " launch" : " launches") + " leave cores idle" : ""),
+      cost: totalCost, costShare: maximumCost > 0 ? totalCost / maximumCost : 0,
+      classification: chain.updates[0].classification, streamIndex: chain.updates[0].stream_index,
+      lowestCoverage: lowestCoverage, cannotFillGpu: cannotFillGpu,
+      searchText: searchTokens.join(" ").toLowerCase(),
+      width: Math.max(196, Math.min(260, 7.4 * displayName.length)),
+      height: cannotFillGpu ? 60 : 46
+    } };
+  }
+
   // Every primitive (or only `memberPositions`) and the producer → consumer
-  // edges among them. Input leaves (weights, user inputs) are not nodes in
-  // the document: they hold data and do no work, and on a model they would
-  // bury the graph.
+  // edges among them. Linear SliceUpdate chains of length k >= 4 collapse into
+  // an expandable SerialSliceUpdateChain ×k super-node (#127).
   graphView.buildNodeElements = function (graphModel, memberPositions) {
     var memberSet = memberPositions ? new Set(memberPositions) : null;
     var shownRecords = graphModel.nodeRecords.filter(function (nodeRecord) {
       return !memberSet || memberSet.has(nodeRecord.position);
     });
-    var maximumCost = maximumNodeCost(shownRecords);
-    var elements = shownRecords.map(function (nodeRecord) {
-      return nodeElement(nodeRecord, maximumCost, graphModel.gpuCoreCount);
+    var expandedHeads = graphModel.expandedChainHeads || new Set();
+    var collapsedToRep = {};
+    var expandedToHead = {};
+    var headToChain = {};
+    detectSliceUpdateChains(shownRecords).forEach(function (chain) {
+      if (expandedHeads.has(chain.headPosition)) {
+        chain.members.forEach(function (member) { expandedToHead[member.position] = chain.headPosition; });
+      } else {
+        headToChain[chain.headPosition] = chain;
+        chain.members.forEach(function (member) { collapsedToRep[member.position] = chain.headPosition; });
+      }
     });
+    graphModel.collapsedPositionToRepresentative = collapsedToRep;
+    graphModel.positionToExpandedChainHead = expandedToHead;
+
+    var maximumCost = maximumNodeCost(shownRecords.filter(function (rec) {
+      return collapsedToRep[rec.position] === undefined;
+    }));
+    Object.keys(headToChain).forEach(function (headKey) {
+      var chainCost = headToChain[headKey].members.reduce(function (sum, member) {
+        return sum + graphView.describeNodeCost(member).microseconds;
+      }, 0);
+      maximumCost = Math.max(maximumCost, chainCost);
+    });
+
+    var elements = [];
     shownRecords.forEach(function (nodeRecord) {
+      var repPos = collapsedToRep[nodeRecord.position];
+      if (repPos === undefined) {
+        elements.push(nodeElement(nodeRecord, maximumCost, graphModel.gpuCoreCount));
+      } else if (repPos === nodeRecord.position) {
+        elements.push(collapsedChainElement(headToChain[repPos], maximumCost, graphModel.gpuCoreCount));
+      }
+    });
+
+    var edgeAccumulator = new Map();
+    shownRecords.forEach(function (nodeRecord) {
+      var targetRep = collapsedToRep[nodeRecord.position] !== undefined
+        ? collapsedToRep[nodeRecord.position] : nodeRecord.position;
       var crossStreamPositions = new Set(nodeRecord.cross_stream_input_positions || []);
       new Set(nodeRecord.input_positions || []).forEach(function (producerPosition) {
         var producerRecord = graphModel.positionToNode[producerPosition];
         if (!producerRecord || (memberSet && !memberSet.has(producerPosition))) { return; }
-        elements.push({ group: "edges", data: {
-          id: "e" + producerPosition + "_" + nodeRecord.position,
-          source: "n" + producerPosition, target: "n" + nodeRecord.position,
-          bytes: producerRecord.output_bytes, isCrossStream: crossStreamPositions.has(producerPosition) } });
+        var sourceRep = collapsedToRep[producerPosition] !== undefined
+          ? collapsedToRep[producerPosition] : producerPosition;
+        if (sourceRep === targetRep) { return; }
+        var edgeKey = sourceRep + "_" + targetRep;
+        var existing = edgeAccumulator.get(edgeKey);
+        if (!existing) {
+          edgeAccumulator.set(edgeKey, {
+            id: "e" + edgeKey, source: "n" + sourceRep, target: "n" + targetRep,
+            bytes: producerRecord.output_bytes, isCrossStream: crossStreamPositions.has(producerPosition),
+            seenProducers: new Set([producerPosition])
+          });
+        } else {
+          if (!existing.seenProducers.has(producerPosition)) {
+            existing.seenProducers.add(producerPosition);
+            existing.bytes += producerRecord.output_bytes;
+          }
+          existing.isCrossStream = existing.isCrossStream || crossStreamPositions.has(producerPosition);
+        }
       });
+    });
+    edgeAccumulator.forEach(function (edgeData) {
+      delete edgeData.seenProducers;
+      elements.push({ group: "edges", data: edgeData });
     });
     return elements;
   };
@@ -350,14 +515,16 @@
     function addOnce(element) {
       if (!addedIds.has(element.data.id)) { addedIds.add(element.data.id); elements.push(element); }
     }
+    var collapsedToRep = graphModel.collapsedPositionToRepresentative || {};
+    function repOf(pos) { return collapsedToRep[pos] !== undefined ? collapsedToRep[pos] : pos; }
     forEachDataEdge(graphModel, function (producerPosition, consumerPosition) {
       var isConsumerInside = memberSet.has(consumerPosition);
       var neighbourStage = graphModel.nodeToStage[isConsumerInside ? producerPosition : consumerPosition];
       if (memberSet.has(producerPosition) === isConsumerInside || neighbourStage === undefined) { return; }
       var ghost = ghostElement(graphModel, neighbourStage, isConsumerInside);
       addOnce(ghost);
-      var sourceId = isConsumerInside ? ghost.data.id : "n" + producerPosition;
-      var targetId = isConsumerInside ? "n" + consumerPosition : ghost.data.id;
+      var sourceId = isConsumerInside ? ghost.data.id : "n" + repOf(producerPosition);
+      var targetId = isConsumerInside ? "n" + repOf(consumerPosition) : ghost.data.id;
       addOnce({ group: "edges", data: { id: "g" + sourceId + "_" + targetId, source: sourceId,
         target: targetId, bytes: 0, isCrossStream: false, isGhostEdge: true } });
     });
