@@ -42,6 +42,16 @@ namespace mlx_perf {
 // Installs the hooks once per process; later calls return the first result.
 bool install_submission_recorder();
 
+// Non-draining snapshot of cumulative submissions and waits recorded so far in
+// the active SubmissionRecordingScope, or all zeros when none is open (#129).
+struct SubmissionProgressSnapshot {
+  int command_buffer_count = 0;
+  int blocking_wait_count = 0;
+  double blocking_wait_microseconds = 0.0;
+};
+
+SubmissionProgressSnapshot active_submission_progress();
+
 // One GPU submission (Metal command buffer or CUDA graph launch) recorded
 // during an unsplit evaluation pass (#71).
 struct CommandBufferRecord {

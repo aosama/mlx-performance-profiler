@@ -3,6 +3,7 @@
 #include "blocking_wait_summary.h"
 #include "buffer_cache_analysis.h"
 #include "comparison_record.h"
+#include "procedure_step_analysis.h"
 #include "run_memory_record.h"
 #include "kernel_launch_summary.h"
 #include "measurement_document.h"
@@ -101,6 +102,58 @@ JsonValue buffer_cache_record(const ProcedureMeasurement& procedure_measurement)
        analysis.recommendation.empty() ? JsonValue() : json_text(analysis.recommendation)}});
 }
 
+JsonValue step_series_record(const std::vector<ProcedureStepSample>& observed_steps) {
+  const ProcedureStepAnalysis analysis = analyze_procedure_steps(observed_steps);
+  Array step_records;
+  for (const ProcedureStepSample& step : observed_steps) {
+    step_records.push_back(JsonValue(Object{
+        {"step_index", json_number(step.step_index)},
+        {"step_label", json_text(step.step_label)},
+        {"duration_us", json_number(step.duration_microseconds)},
+        {"command_buffer_count", json_number(step.command_buffer_count)},
+        {"kernel_launch_count", json_number(step.kernel_launch_count)},
+        {"blocking_wait_count", json_number(step.blocking_wait_count)},
+        {"blocking_wait_us", json_number(step.blocking_wait_microseconds)},
+        {"mlx_active_bytes", json_number(static_cast<double>(step.mlx_active_bytes))},
+        {"mlx_cache_bytes", json_number(static_cast<double>(step.mlx_cache_bytes))}}));
+  }
+  const bool split = analysis.has_steady_state_split;
+  const bool has_cliff = analysis.regime_cliff_step_index >= 0;
+  return JsonValue(Object{
+      {"step_count", json_number(analysis.step_count)},
+      {"has_steady_state_split", JsonValue(split)},
+      {"has_step_zero_spike", JsonValue(analysis.has_step_zero_spike)},
+      {"step_zero_duration_us",
+       split ? json_number(analysis.step_zero_duration_microseconds) : JsonValue()},
+      {"steady_state_median_duration_us",
+       split ? json_number(analysis.steady_state_median_duration_microseconds) : JsonValue()},
+      {"steady_state_iqr_duration_us",
+       split ? json_number(analysis.steady_state_iqr_duration_microseconds) : JsonValue()},
+      {"step_zero_to_steady_duration_ratio",
+       split ? json_number(analysis.step_zero_to_steady_duration_ratio) : JsonValue()},
+      {"steady_state_median_kernel_launch_count",
+       split ? json_number(analysis.steady_state_median_kernel_launch_count) : JsonValue()},
+      {"steady_state_median_blocking_wait_count",
+       split ? json_number(analysis.steady_state_median_blocking_wait_count) : JsonValue()},
+      {"steady_state_median_mlx_active_bytes",
+       split ? json_number(static_cast<double>(analysis.steady_state_median_mlx_active_bytes))
+             : JsonValue()},
+      {"has_sawtooth_oscillation", JsonValue(analysis.has_sawtooth_oscillation)},
+      {"oscillating_metric",
+       analysis.oscillating_metric.empty() ? JsonValue() : json_text(analysis.oscillating_metric)},
+      {"lag1_autocorrelation",
+       analysis.has_lag1_autocorrelation ? json_number(analysis.lag1_autocorrelation)
+                                         : JsonValue()},
+      {"regime_cliff_step_index",
+       has_cliff ? json_number(analysis.regime_cliff_step_index) : JsonValue()},
+      {"regime_cliff_ratio",
+       has_cliff ? json_number(analysis.regime_cliff_ratio) : JsonValue()},
+      {"summary", json_text(analysis.summary)},
+      {"recommendation",
+       analysis.recommendation.empty() ? JsonValue() : json_text(analysis.recommendation)},
+      {"steps", JsonValue(std::move(step_records))}});
+}
+
 JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, int gpu_core_count) {
   Array round_records;
   for (const ProcedureRun& procedure_run : procedure_measurement.rounds) {
@@ -122,6 +175,7 @@ JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, in
       {"rounds_crossing_wire_limit", json_number(count_rounds_crossing_wire_limit(procedure_measurement))},
       {"rounds_with_compression", json_number(count_rounds_with_compression(procedure_measurement))},
       {"buffer_cache", buffer_cache_record(procedure_measurement)},
+      {"step_series", step_series_record(procedure_measurement.observed_steps)},
       {"wired_memory", build_wired_memory_record(procedure_measurement.observed_wired_memory)}});
 }
 

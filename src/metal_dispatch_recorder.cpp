@@ -290,6 +290,14 @@ std::string latest_recorded_dispatch_kernel_name() {
   return active_recording.recording_state()->recorded_dispatches.back().kernel_function_name;
 }
 
+std::size_t active_recorded_dispatch_count() {
+  const ActiveRecording active_recording;
+  if (active_recording.recording_state() == nullptr) {
+    return 0;
+  }
+  return active_recording.recording_state()->recorded_dispatches.size();
+}
+
 DispatchRecordingScope::DispatchRecordingScope(RecordingReach recording_reach)
     : recording_state_(std::make_unique<RecordingState>()), recording_reach_(recording_reach) {
   enclosing_recording_state_ = DispatchSlots::swap_open_recording(recording_reach_, recording_state_.get());

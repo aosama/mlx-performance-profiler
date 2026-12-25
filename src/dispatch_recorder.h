@@ -47,6 +47,10 @@ bool install_dispatch_recorder();
 // active scope (calling thread or whole-process), or empty when none exists.
 std::string latest_recorded_dispatch_kernel_name();
 
+// Returns the cumulative number of kernel dispatches recorded so far in the
+// active scope without draining them, or 0 when no scope is open (#129).
+std::size_t active_recorded_dispatch_count();
+
 // Records every kernel launch MLX encodes while it is alive: on this thread
 // (the default), or on any thread. Scopes of one reach nest: an inner scope
 // records into itself, and the outer one resumes when it ends. A thread's own
