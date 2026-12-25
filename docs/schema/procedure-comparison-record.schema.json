@@ -296,6 +296,7 @@
             "batched_submission_wait_count",
             "by_category",
             "single_submission_wait_count",
+            "top_call_sites",
             "top_preceding_kernels",
             "total_wait_count",
             "total_wait_us",
@@ -367,6 +368,37 @@
                 "properties": {
                   "kernel_function_name": {
                     "type": "string"
+                  },
+                  "wait_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total_wait_us": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "top_call_sites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "caller_symbol",
+                  "top_preceding_kernel_name",
+                  "total_wait_us",
+                  "wait_count"
+                ],
+                "properties": {
+                  "caller_symbol": {
+                    "type": "string"
+                  },
+                  "top_preceding_kernel_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "wait_count": {
                     "type": "integer",
@@ -869,6 +901,7 @@
             "batched_submission_wait_count",
             "by_category",
             "single_submission_wait_count",
+            "top_call_sites",
             "top_preceding_kernels",
             "total_wait_count",
             "total_wait_us",
@@ -940,6 +973,37 @@
                 "properties": {
                   "kernel_function_name": {
                     "type": "string"
+                  },
+                  "wait_count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "total_wait_us": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "top_call_sites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "caller_symbol",
+                  "top_preceding_kernel_name",
+                  "total_wait_us",
+                  "wait_count"
+                ],
+                "properties": {
+                  "caller_symbol": {
+                    "type": "string"
+                  },
+                  "top_preceding_kernel_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "wait_count": {
                     "type": "integer",

@@ -61,6 +61,10 @@ void should_flag_blocking_mid_graph_sync_during_build() {
   timeline_pass.call_microseconds = {50.0, 50.0};
   timeline_pass.mid_build_blocking_wait_count = 2;
   timeline_pass.mid_build_blocking_wait_microseconds = 420.0;
+  timeline_pass.mid_build_wait_events = {
+      {BlockingWaitCategory::eval_event_wait, 210.0, 1, "slice_u32", "build_single_expert_views (worker)"},
+      {BlockingWaitCategory::eval_event_wait, 210.0, 1, "slice_u32", "build_single_expert_views (worker)"},
+  };
   run.graph_build_passes = {timeline_pass};
 
   const std::vector<AdvisorFinding> findings = run_rule(run);
@@ -68,6 +72,9 @@ void should_flag_blocking_mid_graph_sync_during_build() {
   EXPECT_TRUE(findings[0].rule_id == "mid_graph_sync_during_build");
   EXPECT_TRUE(findings[0].severity == AdvisorSeverity::high_impact);
   EXPECT_NEAR(findings[0].estimated_savings_microseconds, 210.0, 1e-6);
+  EXPECT_TRUE(findings[0].evidence.at("top_wait_call_site_1").find("build_single_expert_views") !=
+              std::string::npos);
+  EXPECT_TRUE(findings[0].summary.find("at build_single_expert_views") != std::string::npos);
 }
 
 // --- edge / boundary & negative ---

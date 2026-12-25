@@ -59,25 +59,59 @@ TimelineOptions build_profile_timeline_options(const mlx_perf_profile_options& p
   return timeline_options;
 }
 
+void verify_no_mid_build_evaluation(const std::vector<GraphBuildPass>& build_passes,
+                                    const char* entry_point_name) {
+  int total_waits = 0;
+  int total_command_buffers = 0;
+  std::string first_caller_symbol;
+  for (const GraphBuildPass& pass : build_passes) {
+    total_waits += pass.mid_build_blocking_wait_count;
+    total_command_buffers += pass.mid_build_command_buffer_count;
+    for (const BlockingWaitEvent& wait_event : pass.mid_build_wait_events) {
+      if (first_caller_symbol.empty() && !wait_event.caller_symbol.empty()) {
+        first_caller_symbol = wait_event.caller_symbol;
+      }
+    }
+  }
+  if (total_waits == 0 && total_command_buffers == 0) {
+    return;
+  }
+  std::string detail = std::to_string(total_waits) + " blocking wait(s), " +
+                       std::to_string(total_command_buffers) + " command buffer(s)";
+  if (!first_caller_symbol.empty()) {
+    detail += " at " + first_caller_symbol;
+  }
+  throw std::runtime_error(std::string(entry_point_name) +
+                           ": build_graph triggered mid-build GPU evaluation (" + detail + ")");
+}
+
 // Both entry points measure the same way. The stream-discovery build is
 // timed like every other build and reported first, so a caller sees all
 // eleven calls into its callback.
 VariantMeasurement measure_callback_job(
     mlx_perf_build_graph_fn build_graph, void* builder_payload, const char* variant_name,
     const TimelineOptions& timeline_options,
-    mlx_perf_build_graph_for_round_fn build_graph_for_round = nullptr) {
+    mlx_perf_build_graph_for_round_fn build_graph_for_round,
+    bool forbid_mid_build_eval,
+    const char* entry_point_name) {
   const CallbackGraphFactory graph_factory(build_graph, builder_payload, build_graph_for_round);
   TimedGraphFactory discovery_factory(graph_factory);
   discovery_factory.begin_pass("stream_discovery");
   // Streams are read from the job's own primitives on a throwaway graph.
   const auto stream_index_to_stream =
       collect_streams(capture_graph(discovery_factory.build_fresh_graph()));
+  if (forbid_mid_build_eval) {
+    verify_no_mid_build_evaluation(discovery_factory.build_passes(), entry_point_name);
+  }
   VariantMeasurement variant_measurement =
       measure_variant(variant_name, graph_factory, stream_index_to_stream, nullptr,
                       timeline_options);
   variant_measurement.graph_build_passes.insert(
       variant_measurement.graph_build_passes.begin(),
       discovery_factory.build_passes().begin(), discovery_factory.build_passes().end());
+  if (forbid_mid_build_eval) {
+    verify_no_mid_build_evaluation(variant_measurement.graph_build_passes, entry_point_name);
+  }
   return variant_measurement;
 }
 
@@ -116,7 +150,8 @@ void profile_to_report(mlx_perf_build_graph_fn build_graph, void* builder_payloa
       build_profile_timeline_options(parsed_options, callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement = measure_callback_job(
       build_graph, builder_payload, variant_name, timeline_options,
-      parsed_options.build_graph_for_round);
+      parsed_options.build_graph_for_round, parsed_options.forbid_mid_build_eval != 0,
+      entry_point_name);
   const ReportInputs report_inputs{
       report_title, variant_measurement.timeline_graph,
       variant_measurement.gpu_timeline, variant_measurement.serial_telemetry,
@@ -155,7 +190,8 @@ void profile_to_measurements(mlx_perf_build_graph_fn build_graph, void* builder_
       build_profile_timeline_options(parsed_options, callback_bridge, entry_point_name);
   const VariantMeasurement variant_measurement = measure_callback_job(
       build_graph, builder_payload, variant_name, timeline_options,
-      parsed_options.build_graph_for_round);
+      parsed_options.build_graph_for_round, parsed_options.forbid_mid_build_eval != 0,
+      entry_point_name);
   write_measurements_or_throw(variant_measurement, output_directory, measurements_file_base);
   publish_profile_advisor_results(variant_measurement, parsed_options);
   if (summary != nullptr) {
@@ -254,12 +290,22 @@ void compare_to_report(const mlx_perf_variant* baseline, const mlx_perf_variant*
   std::unordered_map<int, mlx::core::Stream> stream_index_to_stream;
   discover_streams(baseline_discovery, stream_index_to_stream);
   discover_streams(candidate_discovery, stream_index_to_stream);
+  if (parsed_options.forbid_mid_build_eval != 0) {
+    verify_no_mid_build_evaluation(baseline_discovery.build_passes(), entry_point_name);
+    verify_no_mid_build_evaluation(candidate_discovery.build_passes(), entry_point_name);
+  }
   PairedMeasurement paired_measurement =
       measure_pair({baseline->variant_name, baseline_factory},
                    {candidate->variant_name, candidate_factory}, stream_index_to_stream,
                    pair_options);
   prepend_build_passes(baseline_discovery, paired_measurement.baseline);
   prepend_build_passes(candidate_discovery, paired_measurement.candidate);
+  if (parsed_options.forbid_mid_build_eval != 0) {
+    verify_no_mid_build_evaluation(paired_measurement.baseline.graph_build_passes,
+                                   entry_point_name);
+    verify_no_mid_build_evaluation(paired_measurement.candidate.graph_build_passes,
+                                   entry_point_name);
+  }
   if (!write_report_bundle({report_title, output_directory, report_file_base,
                             parsed_options.compact_report != 0},
                            paired_measurement)) {

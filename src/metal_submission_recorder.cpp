@@ -5,6 +5,7 @@
 #include "metal_object_classes.h"
 #include "objc_method_hooks.h"
 #include "recording_slots.h"
+#include "wait_call_site.h"
 
 #include "mlx/backend/metal/device.h"
 
@@ -65,7 +66,7 @@ void count_blocking_wait(double wait_started_seconds, BlockingWaitCategory wait_
       recording_state.committed_buffers_at_last_wait = current_buffer_count;
       recording_state.blocking_wait_events.push_back(BlockingWaitEvent{
           wait_category, wait_duration_microseconds, buffers_since_previous_wait,
-          latest_recorded_dispatch_kernel_name()});
+          latest_recorded_dispatch_kernel_name(), capture_wait_caller_symbol()});
     }
     // Under the recording's lock, so the listener cannot be detached while
     // it runs. It only reads counters (see evaluation_boundary_listener.h);

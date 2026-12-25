@@ -74,7 +74,32 @@ std::string format_percent_ratio(double ratio) {
   return formatted_percent;
 }
 
-AdvisorFinding build_mid_graph_sync_finding(int total_mid_build_waits,
+std::string summarize_mid_build_call_sites(const std::vector<GraphBuildPass>& build_passes,
+                                           std::map<std::string, std::string>& evidence) {
+  std::vector<BlockingWaitEvent> observed_wait_events;
+  for (const GraphBuildPass& pass : build_passes) {
+    if (is_timed_build_pass(pass.pass_name) || pass.pass_name == "stream_discovery") {
+      observed_wait_events.insert(observed_wait_events.end(),
+                                  pass.mid_build_wait_events.begin(),
+                                  pass.mid_build_wait_events.end());
+    }
+  }
+  const BlockingWaitBreakdown breakdown = summarize_blocking_waits(observed_wait_events, 3);
+  std::string formatted_sites;
+  for (std::size_t index = 0; index < breakdown.top_call_sites.size(); ++index) {
+    const BlockingWaitCallSiteAttribution& site = breakdown.top_call_sites[index];
+    if (index > 0) {
+      formatted_sites += ", ";
+    }
+    const std::string entry = site.caller_symbol + " ×" + std::to_string(site.wait_count);
+    formatted_sites += entry;
+    evidence["top_wait_call_site_" + std::to_string(index + 1)] = entry;
+  }
+  return formatted_sites;
+}
+
+AdvisorFinding build_mid_graph_sync_finding(const std::vector<GraphBuildPass>& build_passes,
+                                            int total_mid_build_waits,
                                             int total_timed_calls,
                                             double average_wait_us,
                                             double total_wait_us,
@@ -98,28 +123,33 @@ AdvisorFinding build_mid_graph_sync_finding(int total_mid_build_waits,
       ? std::max(AdvisorSeverity::warning,
                  classify_savings_severity(recoverable_bubble_us, whole_step_gpu_us, 0))
       : AdvisorSeverity::high_impact;
+  const std::string call_sites =
+      summarize_mid_build_call_sites(build_passes, sync_finding.evidence);
+  const std::string call_site_clause =
+      call_sites.empty() ? "" : " at " + call_sites;
   sync_finding.title = "Blocking GPU synchronization detected inside graph construction (" +
                        std::to_string(total_mid_build_waits) + " wait(s))";
   sync_finding.summary = has_gpu_busy_attribution
       ? "The graph builder triggered " + std::to_string(total_mid_build_waits) +
-            " blocking GPU wait(s) (" + format_microseconds(average_wait_us) +
-            "/call: " + format_microseconds(average_gpu_busy_us) +
-            " productive GPU compute + " + format_microseconds(recoverable_bubble_us) +
+            " blocking GPU wait(s)" + call_site_clause + " (" +
+            format_microseconds(average_wait_us) + "/call: " +
+            format_microseconds(average_gpu_busy_us) + " productive GPU compute + " +
+            format_microseconds(recoverable_bubble_us) +
             " sync bubble) before returning fresh outputs, preventing full-graph capture."
       : "The graph builder triggered " + std::to_string(total_mid_build_waits) +
-            " blocking GPU wait(s) (" + format_microseconds(average_wait_us) + "/call, " +
+            " blocking GPU wait(s)" + call_site_clause + " (" +
+            format_microseconds(average_wait_us) + "/call, " +
             format_microseconds(total_wait_us) +
             " across timed passes) before returning fresh outputs, stalling the CPU and "
             "preventing full-graph capture.";
   sync_finding.recommendation = "Defer eval() / item() readbacks out of graph construction so "
                                 "the full lazy DAG evaluates in one pass without mid-build syncs.";
   sync_finding.estimated_savings_microseconds = recoverable_bubble_us;
-  sync_finding.evidence = {
-      {"mid_build_blocking_waits", std::to_string(total_mid_build_waits)},
-      {"mid_build_waits_per_call", std::to_string(static_cast<int>(per_call_waits + 0.5))},
-      {"mid_build_wait_per_call_us", format_microseconds(average_wait_us)},
-      {"mid_build_wait_total_us", format_microseconds(total_wait_us)},
-  };
+  sync_finding.evidence["mid_build_blocking_waits"] = std::to_string(total_mid_build_waits);
+  sync_finding.evidence["mid_build_waits_per_call"] =
+      std::to_string(static_cast<int>(per_call_waits + 0.5));
+  sync_finding.evidence["mid_build_wait_per_call_us"] = format_microseconds(average_wait_us);
+  sync_finding.evidence["mid_build_wait_total_us"] = format_microseconds(total_wait_us);
   if (has_gpu_busy_attribution) {
     sync_finding.evidence["mid_build_gpu_busy_per_call_us"] =
         format_microseconds(average_gpu_busy_us);
@@ -186,8 +216,9 @@ void evaluate_host_stall_rule(const PlanAdvisorContext& advisor_context,
 
   if (total_mid_build_waits > 0) {
     findings.push_back(build_mid_graph_sync_finding(
-        total_mid_build_waits, total_timed_calls, per_call_wait_us,
-        total_mid_build_wait_us, per_call_mid_build_gpu_busy_us, whole_step_gpu_us));
+        advisor_context.graph_build_passes, total_mid_build_waits, total_timed_calls,
+        per_call_wait_us, total_mid_build_wait_us, per_call_mid_build_gpu_busy_us,
+        whole_step_gpu_us));
   }
 
   // Subtract blocking GPU wait time already attributed above so we measure

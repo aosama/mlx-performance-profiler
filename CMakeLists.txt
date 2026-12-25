@@ -142,6 +142,7 @@ add_library(mlx_perf STATIC
     src/telemetry.cpp
     src/latency_breakdown.cpp
     src/progress_reporter.cpp
+    src/wait_call_site.cpp
     src/blocking_wait_summary.cpp
     src/dispatch_occupancy.cpp
     src/gpu_busy_time.cpp

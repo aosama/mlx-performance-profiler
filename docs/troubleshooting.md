@@ -18,6 +18,12 @@ Your `build_graph` callback returned non-zero. Usually an MLX-C call inside it f
 
 The callback returned 0 but appended no array to `fresh_outputs`. Append the job's output with `mlx_vector_array_append_value(fresh_outputs, output)`.
 
+### The callback evaluated work before returning fresh outputs
+
+> error: `<entry point>: build_graph triggered mid-build GPU evaluation (<detail>)`
+
+`forbid_mid_build_eval` was set in `mlx_perf_profile_options` or `mlx_perf_compare_options`, and `build_graph` ran an evaluation or submitted a command buffer internally (for example through `mlx_array_eval`, `.item()`, or `async_eval`) before returning `fresh_outputs`. Remove the mid-build evaluation so the single-graph profiler captures the whole DAG, or measure the multi-evaluation workflow with `mlx_perf_compare_procedures_to_report`.
+
 ### A required argument is missing
 
 > error: `<entry point>: null argument`

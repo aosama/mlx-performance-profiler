@@ -32,6 +32,8 @@ struct GraphBuildPass {
   // actual GPU work from CPU/GPU synchronization bubbles.
   double mid_build_gpu_busy_microseconds = 0.0;
   std::vector<HostSpan> host_spans;
+  // Detailed wait events captured on untimed passes only (#125).
+  std::vector<BlockingWaitEvent> mid_build_wait_events;
 };
 
 class TimedGraphFactory final : public GraphFactory {
