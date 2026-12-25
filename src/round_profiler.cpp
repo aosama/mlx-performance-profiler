@@ -159,7 +159,8 @@ void RoundProfiler::begin_stage(const std::string& stage_name) {
   active_stage_started_us_ = elapsed_microseconds();
   active_submission_scope_ = std::make_unique<SubmissionRecordingScope>(recording_reach_);
   active_dispatch_scope_ = std::make_unique<DispatchRecordingScope>(recording_reach_);
-  active_host_span_scope_ = std::make_unique<HostSpanRecordingScope>();
+  active_host_span_scope_ =
+      std::make_unique<HostSpanRecordingScope>(RecordingReach::whole_process);
   is_stage_open_ = true;
 }
 

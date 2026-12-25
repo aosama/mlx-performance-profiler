@@ -13,6 +13,7 @@
 #include "blocking_wait_summary.h"
 #include "dispatch_occupancy.h"
 #include "gpu_device_facts.h"
+#include "host_span_recorder.h"
 #include "procedure_job.h"
 #include "procedure_step_analysis.h"
 #include "run_memory_meter.h"
@@ -54,6 +55,9 @@ struct ProcedureMeasurement {
   // Optional per-step series captured on the observed run via
   // mlx_perf_procedure_mark_step (#129).
   std::vector<ProcedureStepSample> observed_steps;
+  // Cross-thread host spans and storage I/O annotations captured on the
+  // observed run only (#131).
+  std::vector<HostSpan> observed_host_spans;
 };
 
 struct PairedProcedureMeasurement {

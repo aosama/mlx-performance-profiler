@@ -218,6 +218,12 @@ JsonValue build_node_records(const VariantMeasurement& variant_measurement,
         number_or_null(cpu_overlap.is_measured, cpu_overlap.overlapped_with_gpu_microseconds);
     node_record["critical_path_gpu_stall_us"] = number_or_null(
         cpu_overlap.is_measured, cpu_overlap.critical_path_gpu_stall_microseconds);
+    node_record["gpu_to_cpu_signal_us"] =
+        number_or_null(cpu_overlap.is_measured, cpu_overlap.gpu_to_cpu_signal_microseconds);
+    node_record["cpu_bookkeeping_us"] =
+        number_or_null(cpu_overlap.is_measured, cpu_overlap.cpu_bookkeeping_microseconds);
+    node_record["storage_io_us"] =
+        number_or_null(cpu_overlap.is_measured, cpu_overlap.storage_io_microseconds);
     add_serial_measurement(variant_measurement.serial_telemetry, position,
                            node_timeline.node->op_name,
                            variant_measurement.serial_telemetry.gpu_device_facts.gpu_core_count, node_record);
@@ -282,7 +288,11 @@ JsonValue build_host_spans_record(const std::vector<HostSpan>& host_spans) {
         {"start_us", json_number(span.start_microseconds)},
         {"end_us", json_number(span.end_microseconds)},
         {"duration_us", json_number(span.duration_microseconds())},
-        {"depth", json_number(span.depth)}}));
+        {"depth", json_number(span.depth)},
+        {"bytes_read", json_number(static_cast<double>(span.bytes_read))},
+        {"bytes_written", json_number(static_cast<double>(span.bytes_written))},
+        {"io_operation_count", json_number(span.io_operation_count)},
+        {"is_worker_thread", JsonValue(span.is_worker_thread)}}));
   }
   return JsonValue(std::move(span_records));
 }

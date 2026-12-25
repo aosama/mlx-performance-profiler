@@ -53,6 +53,7 @@ struct ObservedRunRecords {
   std::vector<BlockingWaitEvent> blocking_wait_events;
   std::vector<WiredMemorySample> wired_memory_samples;
   std::vector<ProcedureStepSample> step_samples;
+  std::vector<HostSpan> host_spans;
 };
 
 ProcedureRun summarize_run(const SubmissionRecord& submission_record, double started_seconds,
@@ -98,10 +99,14 @@ ProcedureRun run_procedure_once(ProcedureJob& procedure_job, ObservedRunRecords*
           ? std::make_unique<ProcedureStepRecordingScope>(started_seconds,
                                                           RecordingReach::whole_process)
           : nullptr;
+  std::unique_ptr<HostSpanRecordingScope> host_span_scope =
+      is_observed ? std::make_unique<HostSpanRecordingScope>(RecordingReach::whole_process)
+                  : nullptr;
   procedure_job.run();
   const double run_returned_seconds = current_gpu_host_seconds();
   if (is_observed) {
     observed_run_records->step_samples = step_scope->finish_and_take_steps();
+    observed_run_records->host_spans = host_span_scope->take_spans();
   }
   const SubmissionRecord submission_record = submission_scope.finish_and_take_record();
   const double finished_seconds =
@@ -141,6 +146,7 @@ void run_warm_ups_and_observed_runs(const ComparedProcedure& baseline, const Com
     procedure_measurement->observed_blocking_waits = std::move(observed_run_records.blocking_wait_events);
     procedure_measurement->observed_wired_memory = std::move(observed_run_records.wired_memory_samples);
     procedure_measurement->observed_steps = std::move(observed_run_records.step_samples);
+    procedure_measurement->observed_host_spans = std::move(observed_run_records.host_spans);
     pair_progress.advance();
   }
 }

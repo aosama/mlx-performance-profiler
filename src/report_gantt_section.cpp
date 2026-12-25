@@ -293,7 +293,21 @@ std::string render_mixed_overlap_summary(const MixedStreamOverlap& overlap) {
                << "<div class=\"card\"><div class=\"card-value\">"
                << escape_html_text(format_microseconds(overlap.gpu_stalled_on_cpu_microseconds))
                << "</div><div class=\"card-label\">GPU stalled on CPU</div>"
-               << "<div class=\"card-detail\">Critical-path CPU hand-off waits</div></div></div>";
+               << "<div class=\"card-detail\">Critical-path CPU hand-off waits</div></div>";
+  const CpuStallDecomposition& decomp = overlap.stall_decomposition;
+  if (decomp.storage_io.io_span_count > 0 || !decomp.correlated_spans.empty()) {
+    char bw_text[40];
+    std::snprintf(bw_text, sizeof(bw_text), "%.2f GiB/s",
+                  decomp.storage_io.effective_bandwidth_gib_per_second);
+    summary_html << "<div class=\"card\"><div class=\"card-value\">"
+                 << escape_html_text(format_microseconds(decomp.storage_io_microseconds))
+                 << "</div><div class=\"card-label\">CPU storage I/O (" << bw_text << ")</div>"
+                 << "<div class=\"card-detail\">Signal "
+                 << escape_html_text(format_microseconds(decomp.gpu_to_cpu_signal_microseconds))
+                 << " · CPU " << escape_html_text(format_microseconds(decomp.cpu_bookkeeping_microseconds))
+                 << "</div></div>";
+  }
+  summary_html << "</div>";
   return summary_html.str();
 }
 

@@ -10,6 +10,7 @@
 #include "report_memory_verdict.h"
 #include "report_verdict_section.h"
 #include "report_wired_memory_section.h"
+#include "storage_io_attribution.h"
 #include "text_format.h"
 
 #include <algorithm>
@@ -154,6 +155,32 @@ std::string render_handoffs(const PairedProcedureMeasurement& paired_measurement
                  << "<th>Top wait call sites</th></tr></thead><tbody>"
                  << render_wait_breakdown_row(paired_measurement.baseline)
                  << render_wait_breakdown_row(paired_measurement.candidate)
+                 << "</tbody></table></div>";
+  }
+  if (!paired_measurement.baseline.observed_host_spans.empty() ||
+      !paired_measurement.candidate.observed_host_spans.empty()) {
+    auto render_io_row = [](const ProcedureMeasurement& proc) {
+      const StorageIoSummary io = summarize_storage_io_spans(proc.observed_host_spans);
+      char bw_buf[32];
+      std::snprintf(bw_buf, sizeof(bw_buf), "%.2f GiB/s", io.effective_bandwidth_gib_per_second);
+      std::ostringstream row;
+      row << "<tr><td>" << escape_html_text(proc.procedure_name) << "</td><td class=\"number\">"
+          << proc.observed_host_spans.size() << " (" << io.io_span_count
+          << " I/O)</td><td class=\"number\">" << format_microseconds(io.storage_io_microseconds)
+          << "</td><td class=\"number\">"
+          << format_bytes(static_cast<std::size_t>(io.total_bytes_read)) << " / "
+          << format_bytes(static_cast<std::size_t>(io.total_bytes_written))
+          << "</td><td class=\"number\">" << io.total_io_operations << " ("
+          << format_bytes(static_cast<std::size_t>(io.mean_transfer_bytes_per_op))
+          << "/op)</td><td class=\"number\">" << bw_buf << "</td></tr>";
+      return row.str();
+    };
+    section_html << "<h3>Host spans &amp; storage I/O (observed run)</h3><div class=\"table-wrap\"><table>"
+                 << "<thead><tr><th>Procedure</th><th>Spans</th><th>Storage I/O time</th>"
+                 << "<th>Bytes (read / written)</th><th>I/O ops (mean/op)</th>"
+                 << "<th>Effective bandwidth</th></tr></thead><tbody>"
+                 << render_io_row(paired_measurement.baseline)
+                 << render_io_row(paired_measurement.candidate)
                  << "</tbody></table></div>";
   }
   section_html << "</section>";

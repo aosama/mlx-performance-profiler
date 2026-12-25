@@ -782,6 +782,59 @@
               }
             }
           }
+        },
+        "storage_io": {
+          "type": "object",
+          "description": "Observed-run cross-thread host spans and storage I/O bandwidth attribution (#131).",
+          "required": [
+            "bytes_read",
+            "bytes_written",
+            "effective_bandwidth_gib_per_s",
+            "effective_iops",
+            "io_operation_count",
+            "io_span_count",
+            "mean_transfer_bytes_per_op",
+            "spans",
+            "storage_io_us"
+          ],
+          "properties": {
+            "io_span_count": { "type": "integer", "minimum": 0 },
+            "storage_io_us": { "type": "number", "minimum": 0 },
+            "bytes_read": { "type": "number", "minimum": 0 },
+            "bytes_written": { "type": "number", "minimum": 0 },
+            "io_operation_count": { "type": "integer", "minimum": 0 },
+            "effective_bandwidth_gib_per_s": { "type": "number", "minimum": 0 },
+            "mean_transfer_bytes_per_op": { "type": "number", "minimum": 0 },
+            "effective_iops": { "type": "number", "minimum": 0 },
+            "spans": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "bytes_read",
+                  "bytes_written",
+                  "depth",
+                  "duration_us",
+                  "end_us",
+                  "io_operation_count",
+                  "is_worker_thread",
+                  "name",
+                  "start_us"
+                ],
+                "properties": {
+                  "name": { "type": "string" },
+                  "start_us": { "type": "number" },
+                  "end_us": { "type": "number" },
+                  "duration_us": { "type": "number" },
+                  "depth": { "type": "integer" },
+                  "bytes_read": { "type": "number", "minimum": 0 },
+                  "bytes_written": { "type": "number", "minimum": 0 },
+                  "io_operation_count": { "type": "integer", "minimum": 0 },
+                  "is_worker_thread": { "type": "boolean" }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1523,6 +1576,59 @@
                   "blocking_wait_us": { "type": "number", "minimum": 0 },
                   "mlx_active_bytes": { "type": "number", "minimum": 0 },
                   "mlx_cache_bytes": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "storage_io": {
+          "type": "object",
+          "description": "Observed-run cross-thread host spans and storage I/O bandwidth attribution (#131).",
+          "required": [
+            "bytes_read",
+            "bytes_written",
+            "effective_bandwidth_gib_per_s",
+            "effective_iops",
+            "io_operation_count",
+            "io_span_count",
+            "mean_transfer_bytes_per_op",
+            "spans",
+            "storage_io_us"
+          ],
+          "properties": {
+            "io_span_count": { "type": "integer", "minimum": 0 },
+            "storage_io_us": { "type": "number", "minimum": 0 },
+            "bytes_read": { "type": "number", "minimum": 0 },
+            "bytes_written": { "type": "number", "minimum": 0 },
+            "io_operation_count": { "type": "integer", "minimum": 0 },
+            "effective_bandwidth_gib_per_s": { "type": "number", "minimum": 0 },
+            "mean_transfer_bytes_per_op": { "type": "number", "minimum": 0 },
+            "effective_iops": { "type": "number", "minimum": 0 },
+            "spans": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "bytes_read",
+                  "bytes_written",
+                  "depth",
+                  "duration_us",
+                  "end_us",
+                  "io_operation_count",
+                  "is_worker_thread",
+                  "name",
+                  "start_us"
+                ],
+                "properties": {
+                  "name": { "type": "string" },
+                  "start_us": { "type": "number" },
+                  "end_us": { "type": "number" },
+                  "duration_us": { "type": "number" },
+                  "depth": { "type": "integer" },
+                  "bytes_read": { "type": "number", "minimum": 0 },
+                  "bytes_written": { "type": "number", "minimum": 0 },
+                  "io_operation_count": { "type": "integer", "minimum": 0 },
+                  "is_worker_thread": { "type": "boolean" }
                 }
               }
             }

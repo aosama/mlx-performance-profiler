@@ -7,6 +7,7 @@
 #include "run_memory_record.h"
 #include "kernel_launch_summary.h"
 #include "measurement_document.h"
+#include "storage_io_attribution.h"
 #include "wired_memory_record.h"
 
 namespace mlx_perf {
@@ -176,6 +177,9 @@ JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, in
       {"rounds_with_compression", json_number(count_rounds_with_compression(procedure_measurement))},
       {"buffer_cache", buffer_cache_record(procedure_measurement)},
       {"step_series", step_series_record(procedure_measurement.observed_steps)},
+      {"storage_io", build_storage_io_summary_record(
+                         summarize_storage_io_spans(procedure_measurement.observed_host_spans),
+                         procedure_measurement.observed_host_spans)},
       {"wired_memory", build_wired_memory_record(procedure_measurement.observed_wired_memory)}});
 }
 
