@@ -2,6 +2,7 @@
 
 #include "advisor_grouping.h"
 #include "advisor_rules/async_pipelining_rule.h"
+#include "advisor_rules/buffer_donation_rule.h"
 #include "advisor_rules/command_buffer_fragmentation_rule.h"
 #include "advisor_rules/cross_stream_stall_rule.h"
 #include "advisor_rules/gemm_fusion_readiness_rule.h"
@@ -188,6 +189,7 @@ std::vector<AdvisorFinding> run_plan_advisor(const PlanAdvisorContext& advisor_c
     evaluate_serial_bubble_and_spill_rule(advisor_context, findings);
     evaluate_overlapping_slice_hoist_rule(advisor_context, findings);
     evaluate_memory_access_path_rule(advisor_context, findings);
+    evaluate_buffer_donation_rule(advisor_context, findings);
     evaluate_strided_copy_and_tiny_chain_rule(advisor_context, findings);
     evaluate_occupancy_cliff_rule(advisor_context, findings);
     evaluate_gemm_fusion_readiness_rule(advisor_context, findings);

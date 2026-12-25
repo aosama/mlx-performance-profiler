@@ -188,6 +188,7 @@ TimelineCapture capture_timeline(
   // one's bytes to the experts it used, then apply any caller-declared custom
   // kernel work overrides (#65).
   resolve_gathered_experts(timeline_capture.timeline_graph);
+  resolve_slice_update_donations(timeline_capture.timeline_graph, &graph_factory);
   apply_custom_kernel_work(timeline_capture.timeline_graph, timeline_options.custom_kernel_work);
   return timeline_capture;
 }

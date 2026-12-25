@@ -129,6 +129,7 @@ add_library(mlx_perf STATIC
     src/advisor_rules/serial_bubble_and_spill_rule.cpp
     src/advisor_rules/overlapping_slice_hoist_rule.cpp
     src/advisor_rules/memory_access_path_rule.cpp
+    src/advisor_rules/buffer_donation_rule.cpp
     src/advisor_rules/strided_copy_and_tiny_chain_rule.cpp
     src/advisor_rules/occupancy_cliff_rule.cpp
     src/advisor_rules/host_stall_rule.cpp
@@ -152,6 +153,7 @@ add_library(mlx_perf STATIC
     src/report_round_page.cpp
     src/run_memory_meter.cpp
     src/run_memory_record.cpp
+    src/buffer_cache_analysis.cpp
     src/wired_memory_sample.cpp
     src/wired_memory_analysis.cpp
     src/wired_memory_sampler.cpp

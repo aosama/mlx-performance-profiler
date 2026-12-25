@@ -1,6 +1,7 @@
 #include "procedure_comparison_record.h"
 
 #include "blocking_wait_summary.h"
+#include "buffer_cache_analysis.h"
 #include "comparison_record.h"
 #include "run_memory_record.h"
 #include "kernel_launch_summary.h"
@@ -77,6 +78,29 @@ JsonValue blocking_wait_breakdown_record(const std::vector<BlockingWaitEvent>& w
       {"top_call_sites", JsonValue(std::move(call_site_records))}});
 }
 
+JsonValue buffer_cache_record(const ProcedureMeasurement& procedure_measurement) {
+  const BufferCacheAnalysis analysis = analyze_buffer_cache_behavior(
+      procedure_measurement.observed_wired_memory,
+      procedure_measurement.observed_run.memory_figures);
+  return JsonValue(Object{
+      {"regime", json_text(std::string(buffer_cache_regime_name(analysis.regime)))},
+      {"evaluation_boundary_count", json_number(analysis.evaluation_boundary_count)},
+      {"peak_cache_bytes", json_number(static_cast<double>(analysis.peak_cache_bytes))},
+      {"median_boundary_cache_bytes",
+       json_number(static_cast<double>(analysis.median_boundary_cache_bytes))},
+      {"minimum_post_warmup_cache_bytes",
+       json_number(static_cast<double>(analysis.minimum_post_warmup_cache_bytes))},
+      {"cache_flush_count", json_number(analysis.cache_flush_count)},
+      {"total_cache_flushed_bytes",
+       json_number(static_cast<double>(analysis.total_cache_flushed_bytes))},
+      {"post_warmup_growth_step_count", json_number(analysis.post_warmup_growth_step_count)},
+      {"post_warmup_cache_growth_bytes",
+       json_number(static_cast<double>(analysis.post_warmup_cache_growth_bytes))},
+      {"summary", json_text(analysis.summary)},
+      {"recommendation",
+       analysis.recommendation.empty() ? JsonValue() : json_text(analysis.recommendation)}});
+}
+
 JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, int gpu_core_count) {
   Array round_records;
   for (const ProcedureRun& procedure_run : procedure_measurement.rounds) {
@@ -97,6 +121,7 @@ JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, in
       {"kernel_launches", JsonValue(std::move(launch_records))},
       {"rounds_crossing_wire_limit", json_number(count_rounds_crossing_wire_limit(procedure_measurement))},
       {"rounds_with_compression", json_number(count_rounds_with_compression(procedure_measurement))},
+      {"buffer_cache", buffer_cache_record(procedure_measurement)},
       {"wired_memory", build_wired_memory_record(procedure_measurement.observed_wired_memory)}});
 }
 
