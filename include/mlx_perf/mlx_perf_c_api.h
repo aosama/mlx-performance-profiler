@@ -434,6 +434,14 @@ int mlx_perf_compare_procedures_to_report(const mlx_perf_procedure* baseline,
                                           const char* report_file_base,
                                           mlx_perf_procedure_comparison_summary* summary);
 
+/* Marks the completion of one logical step inside a procedure's `run`
+ * callback (e.g. at the end of each decode step), recording per-step
+ * duration, command buffers, kernel launches, blocking waits, and MLX
+ * active/cache memory on the observed pass (#129). `optional_step_label`
+ * may be NULL for default `"step_<index>"` naming. Zero-cost no-op during
+ * the 12 judged rounds and outside procedure comparisons. */
+void mlx_perf_procedure_mark_step(const char* optional_step_label);
+
 /* One instant's wired memory: the system's wired total and the line macOS
  * keeps it under (vm.global_user_wire_limit), beside MLX's own holding
  * (active arrays plus buffer cache). On Apple silicon the GPU's memory is

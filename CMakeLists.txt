@@ -149,6 +149,8 @@ add_library(mlx_perf STATIC
     src/blocking_wait_summary.cpp
     src/dispatch_occupancy.cpp
     src/gpu_busy_time.cpp
+    src/procedure_step_analysis.cpp
+    src/procedure_step_recorder.cpp
     src/procedure_measurement.cpp
     src/round_profiler.cpp
     src/round_profile_record.cpp

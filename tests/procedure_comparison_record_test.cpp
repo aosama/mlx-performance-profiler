@@ -130,6 +130,30 @@ void should_judge_too_few_rounds_within_spread() {
   EXPECT_TRUE(record.at("metrics").at("duration_us").at("round_count").as_number() == 3);
 }
 
+void should_serialize_step_series_and_sawtooth_alerts_when_steps_are_marked() {
+  PairedProcedureMeasurement paired_measurement = procedure_fixture::make_chatty_vs_batched();
+  for (int idx = 0; idx < 7; ++idx) {
+    const double step_us = idx == 0 ? 500.0 : ((idx % 2 == 1) ? 240.0 : 110.0);
+    paired_measurement.baseline.observed_steps.push_back(
+        ProcedureStepSample{idx, "decode_" + std::to_string(idx), step_us, 1, 8, 1, 15.0,
+                            64ULL << 20, 16ULL << 20});
+  }
+  const JsonValue record = written_and_parsed(paired_measurement);
+  const JsonValue& base_series = record.at("baseline").at("step_series");
+  EXPECT_TRUE(base_series.at("step_count").as_number() == 7);
+  EXPECT_TRUE(base_series.at("has_steady_state_split").as_bool());
+  EXPECT_TRUE(base_series.at("has_step_zero_spike").as_bool());
+  EXPECT_TRUE(base_series.at("has_sawtooth_oscillation").as_bool());
+  EXPECT_TRUE(base_series.at("oscillating_metric").as_string() == "duration_us");
+  EXPECT_TRUE(base_series.at("steps").as_array().size() == 7);
+  EXPECT_TRUE(base_series.at("steps").as_array()[0].at("step_label").as_string() == "decode_0");
+
+  const JsonValue& cand_series = record.at("candidate").at("step_series");
+  EXPECT_TRUE(cand_series.at("step_count").as_number() == 0);
+  EXPECT_TRUE(cand_series.at("step_zero_duration_us").is_null());
+  EXPECT_TRUE(cand_series.at("steps").as_array().empty());
+}
+
 } // namespace
 
 int main() {
@@ -144,5 +168,6 @@ int main() {
       TEST_CASE(should_record_a_procedure_that_launched_nothing),
       TEST_CASE(should_write_each_procedures_wired_memory_or_null_without_samples),
       TEST_CASE(should_judge_too_few_rounds_within_spread),
+      TEST_CASE(should_serialize_step_series_and_sawtooth_alerts_when_steps_are_marked),
   });
 }

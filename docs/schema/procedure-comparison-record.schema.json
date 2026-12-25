@@ -711,6 +711,77 @@
               ]
             }
           }
+        },
+        "step_series": {
+          "type": "object",
+          "description": "Observed-run per-step time-series, Step-0 vs steady-state split, and sawtooth/regime-cliff analysis (#129).",
+          "required": [
+            "has_sawtooth_oscillation",
+            "has_steady_state_split",
+            "has_step_zero_spike",
+            "lag1_autocorrelation",
+            "oscillating_metric",
+            "recommendation",
+            "regime_cliff_ratio",
+            "regime_cliff_step_index",
+            "steady_state_iqr_duration_us",
+            "steady_state_median_blocking_wait_count",
+            "steady_state_median_duration_us",
+            "steady_state_median_kernel_launch_count",
+            "steady_state_median_mlx_active_bytes",
+            "step_count",
+            "step_zero_duration_us",
+            "step_zero_to_steady_duration_ratio",
+            "steps",
+            "summary"
+          ],
+          "properties": {
+            "step_count": { "type": "integer", "minimum": 0 },
+            "has_steady_state_split": { "type": "boolean" },
+            "has_step_zero_spike": { "type": "boolean" },
+            "step_zero_duration_us": { "type": ["number", "null"] },
+            "steady_state_median_duration_us": { "type": ["number", "null"] },
+            "steady_state_iqr_duration_us": { "type": ["number", "null"] },
+            "step_zero_to_steady_duration_ratio": { "type": ["number", "null"] },
+            "steady_state_median_kernel_launch_count": { "type": ["number", "null"] },
+            "steady_state_median_blocking_wait_count": { "type": ["number", "null"] },
+            "steady_state_median_mlx_active_bytes": { "type": ["number", "null"] },
+            "has_sawtooth_oscillation": { "type": "boolean" },
+            "oscillating_metric": { "type": ["string", "null"] },
+            "lag1_autocorrelation": { "type": ["number", "null"] },
+            "regime_cliff_step_index": { "type": ["integer", "null"] },
+            "regime_cliff_ratio": { "type": ["number", "null"] },
+            "summary": { "type": "string" },
+            "recommendation": { "type": ["string", "null"] },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "blocking_wait_count",
+                  "blocking_wait_us",
+                  "command_buffer_count",
+                  "duration_us",
+                  "kernel_launch_count",
+                  "mlx_active_bytes",
+                  "mlx_cache_bytes",
+                  "step_index",
+                  "step_label"
+                ],
+                "properties": {
+                  "step_index": { "type": "integer", "minimum": 0 },
+                  "step_label": { "type": "string" },
+                  "duration_us": { "type": "number", "minimum": 0 },
+                  "command_buffer_count": { "type": "integer", "minimum": 0 },
+                  "kernel_launch_count": { "type": "integer", "minimum": 0 },
+                  "blocking_wait_count": { "type": "integer", "minimum": 0 },
+                  "blocking_wait_us": { "type": "number", "minimum": 0 },
+                  "mlx_active_bytes": { "type": "number", "minimum": 0 },
+                  "mlx_cache_bytes": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1383,6 +1454,77 @@
                 "string",
                 "null"
               ]
+            }
+          }
+        },
+        "step_series": {
+          "type": "object",
+          "description": "Observed-run per-step time-series, Step-0 vs steady-state split, and sawtooth/regime-cliff analysis (#129).",
+          "required": [
+            "has_sawtooth_oscillation",
+            "has_steady_state_split",
+            "has_step_zero_spike",
+            "lag1_autocorrelation",
+            "oscillating_metric",
+            "recommendation",
+            "regime_cliff_ratio",
+            "regime_cliff_step_index",
+            "steady_state_iqr_duration_us",
+            "steady_state_median_blocking_wait_count",
+            "steady_state_median_duration_us",
+            "steady_state_median_kernel_launch_count",
+            "steady_state_median_mlx_active_bytes",
+            "step_count",
+            "step_zero_duration_us",
+            "step_zero_to_steady_duration_ratio",
+            "steps",
+            "summary"
+          ],
+          "properties": {
+            "step_count": { "type": "integer", "minimum": 0 },
+            "has_steady_state_split": { "type": "boolean" },
+            "has_step_zero_spike": { "type": "boolean" },
+            "step_zero_duration_us": { "type": ["number", "null"] },
+            "steady_state_median_duration_us": { "type": ["number", "null"] },
+            "steady_state_iqr_duration_us": { "type": ["number", "null"] },
+            "step_zero_to_steady_duration_ratio": { "type": ["number", "null"] },
+            "steady_state_median_kernel_launch_count": { "type": ["number", "null"] },
+            "steady_state_median_blocking_wait_count": { "type": ["number", "null"] },
+            "steady_state_median_mlx_active_bytes": { "type": ["number", "null"] },
+            "has_sawtooth_oscillation": { "type": "boolean" },
+            "oscillating_metric": { "type": ["string", "null"] },
+            "lag1_autocorrelation": { "type": ["number", "null"] },
+            "regime_cliff_step_index": { "type": ["integer", "null"] },
+            "regime_cliff_ratio": { "type": ["number", "null"] },
+            "summary": { "type": "string" },
+            "recommendation": { "type": ["string", "null"] },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "blocking_wait_count",
+                  "blocking_wait_us",
+                  "command_buffer_count",
+                  "duration_us",
+                  "kernel_launch_count",
+                  "mlx_active_bytes",
+                  "mlx_cache_bytes",
+                  "step_index",
+                  "step_label"
+                ],
+                "properties": {
+                  "step_index": { "type": "integer", "minimum": 0 },
+                  "step_label": { "type": "string" },
+                  "duration_us": { "type": "number", "minimum": 0 },
+                  "command_buffer_count": { "type": "integer", "minimum": 0 },
+                  "kernel_launch_count": { "type": "integer", "minimum": 0 },
+                  "blocking_wait_count": { "type": "integer", "minimum": 0 },
+                  "blocking_wait_us": { "type": "number", "minimum": 0 },
+                  "mlx_active_bytes": { "type": "number", "minimum": 0 },
+                  "mlx_cache_bytes": { "type": "number", "minimum": 0 }
+                }
+              }
             }
           }
         }

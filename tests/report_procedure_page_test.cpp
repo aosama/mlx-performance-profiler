@@ -116,6 +116,23 @@ void should_escape_procedure_names_and_the_title() {
   EXPECT_TRUE(contains(page_html, "<title>a &amp; b</title>"));
 }
 
+void should_render_step_dynamics_table_and_sparkline_only_when_steps_exist() {
+  const PairedProcedureMeasurement without_steps = procedure_fixture::make_chatty_vs_batched();
+  EXPECT_TRUE(!contains(page_for(without_steps), "id=\"step-dynamics\""));
+
+  PairedProcedureMeasurement with_steps = without_steps;
+  for (int idx = 0; idx < 6; ++idx) {
+    with_steps.baseline.observed_steps.push_back(
+        ProcedureStepSample{idx, "s", idx == 0 ? 480.0 : 120.0, 1, 8, 1, 10.0, 64ULL << 20, 0});
+    with_steps.candidate.observed_steps.push_back(
+        ProcedureStepSample{idx, "s", 95.0, 1, 4, 1, 8.0, 64ULL << 20, 0});
+  }
+  const std::string page_html = page_for(with_steps);
+  EXPECT_TRUE(contains(page_html, "id=\"step-dynamics\""));
+  EXPECT_TRUE(contains(page_html, "step-0 handoff spike"));
+  EXPECT_TRUE(contains(page_html, "Per-step duration sparkline"));
+}
+
 } // namespace
 
 int main() {
@@ -130,5 +147,6 @@ int main() {
       TEST_CASE(should_draw_a_wired_memory_lane_only_for_a_procedure_with_samples),
       TEST_CASE(should_show_launches_without_coverage_when_the_core_count_is_unknown),
       TEST_CASE(should_escape_procedure_names_and_the_title),
+      TEST_CASE(should_render_step_dynamics_table_and_sparkline_only_when_steps_exist),
   });
 }

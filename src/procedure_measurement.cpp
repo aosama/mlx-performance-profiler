@@ -3,6 +3,7 @@
 #include "console_output.h"
 #include "dispatch_recorder.h"
 #include "gpu_host_clock.h"
+#include "procedure_step_recorder.h"
 #include "submission_recorder.h"
 #include "progress_reporter.h"
 #include "wired_memory_sampler.h"
@@ -51,6 +52,7 @@ struct ObservedRunRecords {
   std::vector<KernelDispatch> kernel_launches;
   std::vector<BlockingWaitEvent> blocking_wait_events;
   std::vector<WiredMemorySample> wired_memory_samples;
+  std::vector<ProcedureStepSample> step_samples;
 };
 
 ProcedureRun summarize_run(const SubmissionRecord& submission_record, double started_seconds,
@@ -91,8 +93,16 @@ ProcedureRun run_procedure_once(ProcedureJob& procedure_job, ObservedRunRecords*
     wired_memory_sampler->start();
   }
   const double started_seconds = current_gpu_host_seconds();
+  std::unique_ptr<ProcedureStepRecordingScope> step_scope =
+      is_observed
+          ? std::make_unique<ProcedureStepRecordingScope>(started_seconds,
+                                                          RecordingReach::whole_process)
+          : nullptr;
   procedure_job.run();
   const double run_returned_seconds = current_gpu_host_seconds();
+  if (is_observed) {
+    observed_run_records->step_samples = step_scope->finish_and_take_steps();
+  }
   const SubmissionRecord submission_record = submission_scope.finish_and_take_record();
   const double finished_seconds =
       find_run_finished_seconds(run_returned_seconds, submission_record.command_buffer_windows);
@@ -130,6 +140,7 @@ void run_warm_ups_and_observed_runs(const ComparedProcedure& baseline, const Com
     procedure_measurement->observed_launches = std::move(observed_run_records.kernel_launches);
     procedure_measurement->observed_blocking_waits = std::move(observed_run_records.blocking_wait_events);
     procedure_measurement->observed_wired_memory = std::move(observed_run_records.wired_memory_samples);
+    procedure_measurement->observed_steps = std::move(observed_run_records.step_samples);
     pair_progress.advance();
   }
 }

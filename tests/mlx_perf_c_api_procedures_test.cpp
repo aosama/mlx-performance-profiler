@@ -23,6 +23,7 @@ namespace {
 struct SteppedPayload {
   int step_count = 8;
   bool is_evaluating_every_step = false;
+  bool is_marking_steps = false;
   int prepare_count = 0;
   int run_count = 0;
   int failing_prepare_status = 0;
@@ -54,6 +55,7 @@ int run_stepped(void* procedure_payload) {
   for (int step_index = 0; step_index < payload->step_count; ++step_index) {
     status |= mlx_add(&running_value, running_value, one, payload->gpu_stream);
     if (payload->is_evaluating_every_step) status |= mlx_array_eval(running_value);
+    if (payload->is_marking_steps) mlx_perf_procedure_mark_step(nullptr);
   }
   status |= mlx_array_eval(running_value);
   mlx_array_free(one);
@@ -203,6 +205,32 @@ void should_report_an_unwritable_directory() {
   EXPECT_TRUE(last_error_mentions("cannot write the procedure comparison"));
 }
 
+void should_record_marked_steps_on_observed_run_and_noop_outside_scope() {
+  // Calling outside an observed procedure run must be a safe zero-cost no-op.
+  mlx_perf_procedure_mark_step("outside_scope");
+  mlx_perf_procedure_mark_step(nullptr);
+
+  ProcedureFixture fixture;
+  fixture.chatty_payload.is_marking_steps = true;
+  fixture.batched_payload.is_marking_steps = true;
+  fixture.batched.run = run_stepped_on_owner_thread;
+  mlx_perf_procedure_comparison_summary summary{};
+  EXPECT_TRUE(compare(fixture, "c_api_procedures_marked_steps", &summary) == 0);
+
+  const mlx_perf::JsonValue record =
+      mlx_perf::parse_json_file("c_api_procedures_marked_steps.json");
+  const mlx_perf::JsonValue& base_series = record.at("baseline").at("step_series");
+  EXPECT_TRUE(base_series.at("step_count").as_number() == 8);
+  EXPECT_TRUE(base_series.at("has_steady_state_split").as_bool());
+  EXPECT_TRUE(base_series.at("steps").as_array().size() == 8);
+  EXPECT_TRUE(base_series.at("steps").as_array()[0].at("step_label").as_string() == "step_0");
+  EXPECT_TRUE(base_series.at("steps").as_array()[0].at("kernel_launch_count").as_number() >= 1);
+
+  // Worker-thread step markers (#44 + #129) are also captured on the observed run.
+  const mlx_perf::JsonValue& cand_series = record.at("candidate").at("step_series");
+  EXPECT_TRUE(cand_series.at("step_count").as_number() == 8);
+}
+
 } // namespace
 
 int main() {
@@ -216,5 +244,6 @@ int main() {
       TEST_CASE(should_refuse_null_procedures_callbacks_and_strings),
       TEST_CASE(should_refuse_procedure_names_that_would_collide),
       TEST_CASE(should_report_an_unwritable_directory),
+      TEST_CASE(should_record_marked_steps_on_observed_run_and_noop_outside_scope),
   });
 }

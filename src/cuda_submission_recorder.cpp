@@ -145,6 +145,18 @@ bool install_submission_recorder() {
   return is_installed;
 }
 
+SubmissionProgressSnapshot active_submission_progress() {
+  const ActiveRecording active_recording;
+  if (active_recording.recording_state() == nullptr) {
+    return {};
+  }
+  const RecordingState& state = *active_recording.recording_state();
+  return SubmissionProgressSnapshot{
+      static_cast<int>(state.launch_entries.size()),
+      state.blocking_wait_count,
+      state.blocking_wait_microseconds};
+}
+
 SubmissionRecordingScope::SubmissionRecordingScope(RecordingReach recording_reach)
     : recording_state_(std::make_unique<RecordingState>()), recording_reach_(recording_reach) {
   enclosing_recording_state_ = SubmissionSlots::swap_open_recording(recording_reach_, recording_state_.get());

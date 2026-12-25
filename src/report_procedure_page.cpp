@@ -4,6 +4,7 @@
 #include "buffer_cache_analysis.h"
 #include "gpu_backend_vocabulary.h"
 #include "kernel_launch_summary.h"
+#include "procedure_step_analysis.h"
 #include "report_assets.h"
 #include "report_launch_comparison_section.h"
 #include "report_memory_verdict.h"
@@ -159,6 +160,115 @@ std::string render_handoffs(const PairedProcedureMeasurement& paired_measurement
   return section_html.str();
 }
 
+std::string describe_step_alerts(const ProcedureStepAnalysis& analysis) {
+  if (analysis.has_sawtooth_oscillation) {
+    return "sawtooth (" + analysis.oscillating_metric + ")";
+  }
+  if (analysis.regime_cliff_step_index >= 0) {
+    return "regime cliff @ step " + std::to_string(analysis.regime_cliff_step_index);
+  }
+  if (analysis.has_step_zero_spike) {
+    return "step-0 handoff spike";
+  }
+  return analysis.step_count > 0 ? "steady" : "—";
+}
+
+std::string render_step_dynamics_row(const ProcedureMeasurement& procedure_measurement,
+                                     const ProcedureStepAnalysis& analysis) {
+  std::ostringstream row_html;
+  row_html << "<tr><td>" << escape_html_text(procedure_measurement.procedure_name)
+           << "</td><td class=\"number\">" << analysis.step_count << "</td><td class=\"number\">"
+           << (analysis.has_steady_state_split
+                   ? format_microseconds(analysis.step_zero_duration_microseconds)
+                   : "—")
+           << "</td><td class=\"number\">"
+           << (analysis.has_steady_state_split
+                   ? format_microseconds(analysis.steady_state_median_duration_microseconds) +
+                         " (IQR " +
+                         format_microseconds(analysis.steady_state_iqr_duration_microseconds) + ")"
+                   : "—")
+           << "</td><td class=\"number\">"
+           << (analysis.has_steady_state_split
+                   ? std::to_string(static_cast<int>(
+                         analysis.steady_state_median_kernel_launch_count + 0.5))
+                   : "—")
+           << "</td><td><code>" << escape_html_text(describe_step_alerts(analysis))
+           << "</code></td><td>"
+           << escape_html_text(analysis.recommendation.empty()
+                                   ? analysis.summary
+                                   : analysis.summary + " " + analysis.recommendation)
+           << "</td></tr>";
+  return row_html.str();
+}
+
+std::string render_step_sparkline_polyline(const std::vector<ProcedureStepSample>& steps,
+                                           std::size_t max_steps,
+                                           double max_duration_us,
+                                           const char* stroke_color) {
+  if (steps.empty() || max_steps == 0 || max_duration_us <= 0.0) {
+    return "";
+  }
+  constexpr double LEFT = 40.0;
+  constexpr double TOP = 12.0;
+  constexpr double WIDTH = 560.0;
+  constexpr double HEIGHT = 96.0;
+  std::ostringstream poly;
+  poly << "<polyline fill=\"none\" stroke=\"" << stroke_color
+       << "\" stroke-width=\"2\" points=\"";
+  for (std::size_t idx = 0; idx < steps.size(); ++idx) {
+    const double x_pos = max_steps > 1
+        ? LEFT + WIDTH * static_cast<double>(idx) / static_cast<double>(max_steps - 1)
+        : LEFT + WIDTH * 0.5;
+    const double y_pos = TOP + HEIGHT *
+        (1.0 - std::clamp(steps[idx].duration_microseconds / max_duration_us, 0.0, 1.0));
+    if (idx > 0) {
+      poly << " ";
+    }
+    poly << static_cast<int>(x_pos + 0.5) << "," << static_cast<int>(y_pos + 0.5);
+  }
+  poly << "\"/>";
+  return poly.str();
+}
+
+std::string render_step_dynamics_section(const PairedProcedureMeasurement& paired_measurement) {
+  const auto& base_steps = paired_measurement.baseline.observed_steps;
+  const auto& cand_steps = paired_measurement.candidate.observed_steps;
+  if (base_steps.empty() && cand_steps.empty()) {
+    return "";
+  }
+  const ProcedureStepAnalysis base_analysis = analyze_procedure_steps(base_steps);
+  const ProcedureStepAnalysis cand_analysis = analyze_procedure_steps(cand_steps);
+  const std::size_t max_steps = std::max(base_steps.size(), cand_steps.size());
+  double max_duration_us = 1.0;
+  for (const ProcedureStepSample& s : base_steps) {
+    max_duration_us = std::max(max_duration_us, s.duration_microseconds);
+  }
+  for (const ProcedureStepSample& s : cand_steps) {
+    max_duration_us = std::max(max_duration_us, s.duration_microseconds);
+  }
+
+  std::ostringstream section_html;
+  section_html << "<section id=\"step-dynamics\"><h2>Step-by-step dynamics (observed run)</h2>"
+               << "<div class=\"table-wrap\"><table><thead><tr><th>Procedure</th><th>Steps</th>"
+               << "<th>Step 0 (cold/handoff)</th><th>Steady-state median (IQR)</th>"
+               << "<th>Steady launches/step</th><th>Dynamics alert</th><th>Diagnosis</th>"
+               << "</tr></thead><tbody>"
+               << render_step_dynamics_row(paired_measurement.baseline, base_analysis)
+               << render_step_dynamics_row(paired_measurement.candidate, cand_analysis)
+               << "</tbody></table></div>"
+               << "<svg viewBox=\"0 0 620 124\" width=\"100%\" height=\"124\" role=\"img\" "
+               << "aria-label=\"Per-step duration sparkline\">"
+               << "<rect x=\"40\" y=\"12\" width=\"560\" height=\"96\" fill=\"none\" "
+               << "stroke=\"currentColor\" stroke-opacity=\"0.18\"/>"
+               << render_step_sparkline_polyline(base_steps, max_steps, max_duration_us, "#d97706")
+               << render_step_sparkline_polyline(cand_steps, max_steps, max_duration_us, "#2563eb")
+               << "</svg><p class=\"note\">Per-step durations from the observed run "
+               << "(amber: " << escape_html_text(paired_measurement.baseline.procedure_name)
+               << ", blue: " << escape_html_text(paired_measurement.candidate.procedure_name)
+               << "; peak " << format_microseconds(max_duration_us) << ").</p></section>";
+  return section_html.str();
+}
+
 std::string render_memory_pressure_note(const PairedProcedureMeasurement& paired_measurement) {
   const ProcedureMeasurement& baseline = paired_measurement.baseline;
   const ProcedureMeasurement& candidate = paired_measurement.candidate;
@@ -234,6 +344,7 @@ std::string build_procedure_comparison_document(const std::string& page_title,
             << "Two procedures, each run whole: " << escape_html_text(paired_measurement.baseline.procedure_name)
             << " vs " << escape_html_text(paired_measurement.candidate.procedure_name) << "</p></header>"
             << render_verdict(paired_measurement, procedure_comparisons) << render_handoffs(paired_measurement)
+            << render_step_dynamics_section(paired_measurement)
             << render_memory_section(paired_measurement, procedure_comparisons)
             << render_procedure_wired_memory("wired-memory-baseline", paired_measurement.baseline)
             << render_procedure_wired_memory("wired-memory-candidate", paired_measurement.candidate)

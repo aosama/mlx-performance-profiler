@@ -14,6 +14,7 @@
 #include "dispatch_occupancy.h"
 #include "gpu_device_facts.h"
 #include "procedure_job.h"
+#include "procedure_step_analysis.h"
 #include "run_memory_meter.h"
 #include "sample_statistics.h"
 #include "wired_memory_sample.h"
@@ -50,6 +51,9 @@ struct ProcedureMeasurement {
   // The observed run's wired memory, sampled at its evaluation boundaries
   // and on a fine interval, then until macOS un-wired what it released (#45).
   std::vector<WiredMemorySample> observed_wired_memory;
+  // Optional per-step series captured on the observed run via
+  // mlx_perf_procedure_mark_step (#129).
+  std::vector<ProcedureStepSample> observed_steps;
 };
 
 struct PairedProcedureMeasurement {

@@ -280,6 +280,14 @@ void mlx_perf_end_host_span(void);
 
 Closes the most recently started host span on the calling thread. Safe no-op when no span or recording scope is active.
 
+### mlx_perf_procedure_mark_step
+
+```c
+void mlx_perf_procedure_mark_step(const char* optional_step_label);
+```
+
+Marks the completion of one logical step inside a procedure's `run` callback (for example, at the end of each decode step in a generation loop), recording per-step elapsed duration, command buffers, kernel launches, blocking waits, and MLX active/cache memory on the observed pass. `optional_step_label` may be `NULL` for default `"step_<index>"` naming. Zero-cost no-op during the 12 judged rounds and outside procedure comparisons.
+
 ### mlx_perf_round_create
 
 ```c

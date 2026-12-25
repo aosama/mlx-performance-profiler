@@ -7,6 +7,7 @@
 #include "c_api_support.h"
 #include "procedure_measurement.h"
 #include "procedure_report_files.h"
+#include "procedure_step_recorder.h"
 
 #include <stdexcept>
 #include <string>
@@ -135,4 +136,8 @@ extern "C" int mlx_perf_compare_procedures_to_report(const mlx_perf_procedure* b
   } catch (...) {
     return record_failure_in_flight();
   }
+}
+
+extern "C" void mlx_perf_procedure_mark_step(const char* optional_step_label) {
+  mark_active_procedure_step(optional_step_label);
 }
