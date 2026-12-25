@@ -50,6 +50,7 @@ struct SyntheticNodeSpec {
   std::vector<int> slice_start_indices = {};
   std::vector<int> slice_end_indices = {};
   std::vector<int> slice_strides = {};
+  std::string primitive_state_signature = {};
 };
 
 inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
@@ -71,6 +72,7 @@ inline int append_node(VariantMeasurement& run, const SyntheticNodeSpec& spec) {
   node.slice_start_indices = spec.slice_start_indices;
   node.slice_end_indices = spec.slice_end_indices;
   node.slice_strides = spec.slice_strides;
+  node.primitive_state_signature = spec.primitive_state_signature;
   node.work.bytes_read = spec.bytes_read > 0 ? spec.bytes_read : spec.output_bytes;
   node.work.bytes_written = spec.bytes_written > 0 ? spec.bytes_written : spec.output_bytes;
   node.work.is_arithmetic_counted = spec.is_arithmetic_counted;

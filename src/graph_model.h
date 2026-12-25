@@ -42,6 +42,10 @@ struct GraphNode {
   std::vector<int> slice_start_indices;
   std::vector<int> slice_end_indices;
   std::vector<int> slice_strides;
+  // Deterministic primitive parameter summary (e.g. Arange start/stop/step or
+  // Transpose permutation axes) captured before evaluation for structural
+  // equivalence hashing (#128).
+  std::string primitive_state_signature;
   // A custom Metal kernel reports the primitive name "CustomKernel" whatever
   // it computes; this is MLX's name for the kernel, "custom_kernel_" + the
   // author's name (+ a template-argument hash), empty for other primitives,
