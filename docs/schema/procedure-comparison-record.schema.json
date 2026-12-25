@@ -642,6 +642,75 @@
         },
         "rounds_with_compression": {
           "type": "integer"
+        },
+        "buffer_cache": {
+          "type": "object",
+          "description": "Observed-run MLX BufferCache pool stability, flush count, and post-warmup shape-churn growth (#126).",
+          "required": [
+            "cache_flush_count",
+            "evaluation_boundary_count",
+            "median_boundary_cache_bytes",
+            "minimum_post_warmup_cache_bytes",
+            "peak_cache_bytes",
+            "post_warmup_cache_growth_bytes",
+            "post_warmup_growth_step_count",
+            "recommendation",
+            "regime",
+            "summary",
+            "total_cache_flushed_bytes"
+          ],
+          "properties": {
+            "regime": {
+              "type": "string",
+              "enum": [
+                "single_step_or_unobserved",
+                "healthy_reuse",
+                "shape_churn_growth",
+                "collection_ceiling_thrash"
+              ]
+            },
+            "evaluation_boundary_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "peak_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "median_boundary_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_post_warmup_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "cache_flush_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total_cache_flushed_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "post_warmup_growth_step_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "post_warmup_cache_growth_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "summary": {
+              "type": "string"
+            },
+            "recommendation": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
       }
     },
@@ -1247,6 +1316,75 @@
         },
         "rounds_with_compression": {
           "type": "integer"
+        },
+        "buffer_cache": {
+          "type": "object",
+          "description": "Observed-run MLX BufferCache pool stability, flush count, and post-warmup shape-churn growth (#126).",
+          "required": [
+            "cache_flush_count",
+            "evaluation_boundary_count",
+            "median_boundary_cache_bytes",
+            "minimum_post_warmup_cache_bytes",
+            "peak_cache_bytes",
+            "post_warmup_cache_growth_bytes",
+            "post_warmup_growth_step_count",
+            "recommendation",
+            "regime",
+            "summary",
+            "total_cache_flushed_bytes"
+          ],
+          "properties": {
+            "regime": {
+              "type": "string",
+              "enum": [
+                "single_step_or_unobserved",
+                "healthy_reuse",
+                "shape_churn_growth",
+                "collection_ceiling_thrash"
+              ]
+            },
+            "evaluation_boundary_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "peak_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "median_boundary_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minimum_post_warmup_cache_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "cache_flush_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total_cache_flushed_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "post_warmup_growth_step_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "post_warmup_cache_growth_bytes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "summary": {
+              "type": "string"
+            },
+            "recommendation": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
       }
     },

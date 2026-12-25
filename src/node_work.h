@@ -14,6 +14,18 @@ namespace mlx_perf {
 // graph or explicitly declared by the caller for a custom kernel (#65).
 enum class WorkSource { inferred, caller_declared };
 
+// Whether a SliceUpdate mutated its destination buffer in place or copied the
+// full destination tensor (#126).
+enum class BufferDonationStatus {
+  unknown,
+  donated_in_place,
+  failed_retained_input,
+  failed_multi_consumer,
+  failed_non_contiguous,
+};
+
+std::string_view buffer_donation_status_name(BufferDonationStatus status);
+
 struct NodeWork {
   // Every distinct input at its stored size, and every output. Counted as
   // traffic to and from unified memory: a small intermediate that stays in a
@@ -35,6 +47,12 @@ struct NodeWork {
   int gathered_experts_used = 0;
   std::uint64_t gathered_weight_bytes_all_experts = 0;
   std::uintptr_t gathered_index_array_id = 0;
+  // SliceUpdate buffer-donation tracking (#126): narrowed to 2 × patch_bytes
+  // when donated in place, or kept at full copy-on-write bytes when donation failed.
+  bool is_slice_update = false;
+  std::uint64_t slice_update_destination_bytes = 0;
+  std::uint64_t slice_update_patch_bytes = 0;
+  BufferDonationStatus donation_status = BufferDonationStatus::unknown;
   WorkSource work_source = WorkSource::inferred;
 };
 

@@ -1,6 +1,7 @@
 #include "report_procedure_page.h"
 
 #include "blocking_wait_summary.h"
+#include "buffer_cache_analysis.h"
 #include "gpu_backend_vocabulary.h"
 #include "kernel_launch_summary.h"
 #include "report_assets.h"
@@ -168,15 +169,45 @@ std::string render_memory_pressure_note(const PairedProcedureMeasurement& paired
                            count_rounds_with_compression(candidate), static_cast<int>(candidate.rounds.size())});
 }
 
+std::string render_buffer_cache_row(const ProcedureMeasurement& procedure_measurement) {
+  const BufferCacheAnalysis analysis = analyze_buffer_cache_behavior(
+      procedure_measurement.observed_wired_memory,
+      procedure_measurement.observed_run.memory_figures);
+  std::ostringstream row_html;
+  row_html << "<tr><td>" << escape_html_text(procedure_measurement.procedure_name)
+           << "</td><td><code>" << escape_html_text(std::string(buffer_cache_regime_name(analysis.regime)))
+           << "</code></td><td class=\"number\">" << format_bytes(analysis.median_boundary_cache_bytes)
+           << " / " << format_bytes(analysis.peak_cache_bytes) << "</td><td class=\"number\">"
+           << analysis.cache_flush_count << " (" << format_bytes(analysis.total_cache_flushed_bytes)
+           << ")</td><td class=\"number\">" << analysis.post_warmup_growth_step_count << " (+"
+           << format_bytes(analysis.post_warmup_cache_growth_bytes) << ")</td><td>"
+           << escape_html_text(analysis.recommendation.empty() ? analysis.summary
+                                                               : analysis.summary + " " +
+                                                                     analysis.recommendation)
+           << "</td></tr>";
+  return row_html.str();
+}
+
 std::string render_memory_section(const PairedProcedureMeasurement& paired_measurement,
                                   const ProcedureComparisons& procedure_comparisons) {
-  return "<section id=\"memory\"><h2>Memory per run</h2>" +
-         render_memory_verdict_table(paired_measurement.baseline.procedure_name,
-                                     paired_measurement.candidate.procedure_name,
-                                     {&procedure_comparisons.peak_mlx_active_added,
-                                      &procedure_comparisons.mlx_held_change,
-                                      &procedure_comparisons.system_wired_at_end}) +
-         "</section>";
+  std::ostringstream section_html;
+  section_html << "<section id=\"memory\"><h2>Memory per run</h2>"
+               << render_memory_verdict_table(paired_measurement.baseline.procedure_name,
+                                              paired_measurement.candidate.procedure_name,
+                                              {&procedure_comparisons.peak_mlx_active_added,
+                                               &procedure_comparisons.mlx_held_change,
+                                               &procedure_comparisons.system_wired_at_end});
+  if (!paired_measurement.baseline.observed_wired_memory.empty() ||
+      !paired_measurement.candidate.observed_wired_memory.empty()) {
+    section_html << "<h3>MLX BufferCache stability (observed run)</h3><div class=\"table-wrap\"><table>"
+                 << "<thead><tr><th>Procedure</th><th>Regime</th><th>Pool (median / peak)</th>"
+                 << "<th>Pool flushes</th><th>Post-warmup growth</th><th>Diagnosis</th></tr></thead><tbody>"
+                 << render_buffer_cache_row(paired_measurement.baseline)
+                 << render_buffer_cache_row(paired_measurement.candidate)
+                 << "</tbody></table></div>";
+  }
+  section_html << "</section>";
+  return section_html.str();
 }
 
 std::string render_procedure_wired_memory(const std::string& section_id,
