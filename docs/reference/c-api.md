@@ -508,10 +508,11 @@ typedef struct mlx_perf_profile_options {
   void* advisor_finding_callback_payload;
   mlx_perf_advisor_summary* advisor_summary_out;
   int compact_report;
+  int forbid_mid_build_eval;
 } mlx_perf_profile_options;
 ```
 
-Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`. Non-zero `cold_memory` runs an untimed >SLC memory sweep before each timed round and before the timeline pass; `build_graph_for_round`, when non-`NULL`, receives the round index; `advisor_finding_callback` and `advisor_summary_out`, when non-`NULL`, receive the in-memory Plan Advisor results without reparsing the JSON file; non-zero `compact_report` drops per-node hover payloads from the embedded HTML graph store while keeping stages, timelines, advisor, and summary intact for archival reports.
+Options for `mlx_perf_profile_to_report_with_options` and `mlx_perf_profile_to_measurements_with_options`. Zero-initialize and set `struct_size = sizeof(mlx_perf_profile_options)`. Non-zero `cold_memory` runs an untimed >SLC memory sweep before each timed round and before the timeline pass; `build_graph_for_round`, when non-`NULL`, receives the round index; `advisor_finding_callback` and `advisor_summary_out`, when non-`NULL`, receive the in-memory Plan Advisor results without reparsing the JSON file; non-zero `compact_report` drops per-node hover payloads from the embedded HTML graph store while keeping stages, timelines, advisor, and summary intact for archival reports; non-zero `forbid_mid_build_eval` fails immediately if `build_graph` triggers any GPU submission or blocking evaluation before returning `fresh_outputs`.
 
 ### mlx_perf_advisor_finding
 
@@ -571,10 +572,11 @@ typedef struct mlx_perf_compare_options {
   mlx_perf_build_graph_for_round_fn baseline_build_graph_for_round;
   mlx_perf_build_graph_for_round_fn candidate_build_graph_for_round;
   int compact_report;
+  int forbid_mid_build_eval;
 } mlx_perf_compare_options;
 ```
 
-Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations, `cold_memory` and round-indexed builders apply to the paired rounds. Non-zero `compact_report` drops per-node hover payloads from the embedded HTML graph stores while keeping stages, timelines, and verdicts intact.
+Options for `mlx_perf_compare_to_report_with_options`. Zero-initialize the struct and set `struct_size = sizeof(mlx_perf_compare_options)` so future library releases can append fields without breaking compiled callers. Non-zero `allow_different_outputs` skips the output count, shape and dtype guard so two jobs that do different amounts of work can be compared. Custom-kernel work declarations, `cold_memory` and round-indexed builders apply to the paired rounds. Non-zero `compact_report` drops per-node hover payloads from the embedded HTML graph stores while keeping stages, timelines, and verdicts intact. Non-zero `forbid_mid_build_eval` fails immediately if either variant's `build_graph` triggers any GPU submission or blocking evaluation before returning `fresh_outputs`.
 
 ### mlx_perf_sweep_options
 

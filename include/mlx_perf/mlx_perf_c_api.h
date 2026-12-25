@@ -149,6 +149,9 @@ typedef struct mlx_perf_profile_options {
   /* Non-zero drops per-node hover payloads from the embedded HTML graph store
    * while keeping stages, timelines, advisor, and summary intact (#100). */
   int compact_report;
+  /* Non-zero fails immediately if `build_graph` triggers a GPU evaluation or
+   * blocking wait before returning `fresh_outputs` (#125). */
+  int forbid_mid_build_eval;
 } mlx_perf_profile_options;
 
 /* Measures the job and writes its HTML report and its measurement file
@@ -280,6 +283,9 @@ typedef struct mlx_perf_compare_options {
   /* Non-zero drops per-node hover payloads from embedded HTML graph stores
    * while keeping stages, timelines, and verdicts intact (#100). */
   int compact_report;
+  /* Non-zero fails immediately if either variant's `build_graph` triggers a
+   * GPU evaluation or blocking wait before returning `fresh_outputs` (#125). */
+  int forbid_mid_build_eval;
 } mlx_perf_compare_options;
 
 /* Measures two implementations of one job with their passes interleaved

@@ -549,6 +549,43 @@ void should_write_compact_report_when_compact_report_option_is_set() {
   EXPECT_TRUE(!compact_json.at("nodes").as_array().empty());
 }
 
+int build_graph_with_mid_build_eval(mlx_vector_array fresh_outputs, void* builder_payload) {
+  auto* stream_payload = static_cast<TwoStreamPayload*>(builder_payload);
+  ++stream_payload->build_count;
+  const int shape[] = {16};
+  mlx_array ones_input = mlx_array_new();
+  mlx_array prefix = mlx_array_new();
+  mlx_array tail = mlx_array_new();
+  int status = mlx_ones(&ones_input, shape, 1, MLX_FLOAT32, stream_payload->main_stream);
+  status |= mlx_sin(&prefix, ones_input, stream_payload->main_stream);
+  status |= mlx_array_eval(prefix);
+  status |= mlx_cos(&tail, prefix, stream_payload->main_stream);
+  status |= mlx_vector_array_append_value(fresh_outputs, tail);
+  mlx_array_free(ones_input);
+  mlx_array_free(prefix);
+  mlx_array_free(tail);
+  return status;
+}
+
+void should_fail_fast_when_forbid_mid_build_eval_is_enabled() {
+  ApiFixture fixture;
+  mlx_perf_profile_options strict_options{};
+  strict_options.struct_size = sizeof(mlx_perf_profile_options);
+  strict_options.forbid_mid_build_eval = 1;
+  EXPECT_TRUE(mlx_perf_profile_to_measurements_with_options(
+                  build_graph_with_mid_build_eval, &fixture.payload, "mid_eval", ".",
+                  "c_api_forbid_mid_eval", &strict_options, nullptr) != 0);
+  EXPECT_TRUE(std::string(mlx_perf_last_error())
+                  .find("build_graph triggered mid-build GPU evaluation") != std::string::npos);
+  // Fail-fast during stream_discovery avoids running the 10 remaining passes.
+  EXPECT_TRUE(fixture.payload.build_count == 1);
+
+  ApiFixture clean_fixture;
+  EXPECT_TRUE(mlx_perf_profile_to_measurements_with_options(
+                  build_single_node_graph, &clean_fixture.payload, "clean_eval", ".",
+                  "c_api_clean_mid_eval", &strict_options, nullptr) == 0);
+}
+
 void should_reject_a_null_mlx_c_vector() {
   bool has_thrown = false;
   try {
@@ -589,6 +626,7 @@ int main() {
       TEST_CASE(should_compare_jobs_with_different_output_shapes_when_options_allow_it),
       TEST_CASE(should_reject_invalid_compare_options_struct_size_and_accept_older_prefix),
       TEST_CASE(should_write_compact_report_when_compact_report_option_is_set),
+      TEST_CASE(should_fail_fast_when_forbid_mid_build_eval_is_enabled),
       TEST_CASE(should_reject_a_null_mlx_c_vector),
   });
 }

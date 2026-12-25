@@ -55,6 +55,17 @@ JsonValue blocking_wait_breakdown_record(const std::vector<BlockingWaitEvent>& w
         {"wait_count", json_number(kernel_attribution.wait_count)},
         {"total_wait_us", json_number(kernel_attribution.total_wait_microseconds)}}));
   }
+  Array call_site_records;
+  for (const BlockingWaitCallSiteAttribution& site_attribution : breakdown.top_call_sites) {
+    call_site_records.push_back(JsonValue(Object{
+        {"caller_symbol", json_text(site_attribution.caller_symbol)},
+        {"top_preceding_kernel_name",
+         site_attribution.top_preceding_kernel_name.empty()
+             ? JsonValue()
+             : json_text(site_attribution.top_preceding_kernel_name)},
+        {"wait_count", json_number(site_attribution.wait_count)},
+        {"total_wait_us", json_number(site_attribution.total_wait_microseconds)}}));
+  }
   return JsonValue(Object{
       {"total_wait_count", json_number(breakdown.total_wait_count)},
       {"total_wait_us", json_number(breakdown.total_wait_microseconds)},
@@ -62,7 +73,8 @@ JsonValue blocking_wait_breakdown_record(const std::vector<BlockingWaitEvent>& w
       {"single_submission_wait_count", json_number(breakdown.single_submission_wait_count)},
       {"batched_submission_wait_count", json_number(breakdown.batched_submission_wait_count)},
       {"by_category", JsonValue(std::move(category_records))},
-      {"top_preceding_kernels", JsonValue(std::move(kernel_records))}});
+      {"top_preceding_kernels", JsonValue(std::move(kernel_records))},
+      {"top_call_sites", JsonValue(std::move(call_site_records))}});
 }
 
 JsonValue procedure_record(const ProcedureMeasurement& procedure_measurement, int gpu_core_count) {

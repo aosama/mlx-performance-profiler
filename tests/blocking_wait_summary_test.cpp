@@ -14,10 +14,10 @@ using namespace mlx_perf;
 
 void should_aggregate_waits_by_category_granularity_and_preceding_kernel() {
   const std::vector<BlockingWaitEvent> wait_events = {
-      {BlockingWaitCategory::eval_event_wait, 120.0, 1, "all_reduce_sumfloat32"},
-      {BlockingWaitCategory::eval_event_wait, 180.0, 1, "all_reduce_sumfloat32"},
-      {BlockingWaitCategory::eval_event_wait, 40.0, 0, "v_Tanhfloat32float32"},
-      {BlockingWaitCategory::stream_synchronize, 250.0, 4, "gemv_t_float32"},
+      {BlockingWaitCategory::eval_event_wait, 120.0, 1, "all_reduce_sumfloat32", "build_single_expert_views (worker)"},
+      {BlockingWaitCategory::eval_event_wait, 180.0, 1, "all_reduce_sumfloat32", "build_single_expert_views (worker)"},
+      {BlockingWaitCategory::eval_event_wait, 40.0, 0, "v_Tanhfloat32float32", "read_scalar_item (worker)"},
+      {BlockingWaitCategory::stream_synchronize, 250.0, 4, "gemv_t_float32", "decode_step_readout (worker)"},
   };
 
   const BlockingWaitBreakdown breakdown = summarize_blocking_waits(wait_events);
@@ -42,6 +42,13 @@ void should_aggregate_waits_by_category_granularity_and_preceding_kernel() {
   // Tied wait_count = 1 breaks by higher total_wait_microseconds.
   EXPECT_TRUE(breakdown.top_preceding_kernels[1].kernel_function_name == "gemv_t_float32");
   EXPECT_TRUE(breakdown.top_preceding_kernels[2].kernel_function_name == "v_Tanhfloat32float32");
+
+  EXPECT_TRUE(breakdown.top_call_sites.size() == 3);
+  EXPECT_TRUE(breakdown.top_call_sites[0].caller_symbol == "build_single_expert_views (worker)");
+  EXPECT_TRUE(breakdown.top_call_sites[0].top_preceding_kernel_name == "all_reduce_sumfloat32");
+  EXPECT_TRUE(breakdown.top_call_sites[0].wait_count == 2);
+  EXPECT_NEAR(breakdown.top_call_sites[0].total_wait_microseconds, 300.0, 1e-6);
+  EXPECT_TRUE(breakdown.top_call_sites[1].caller_symbol == "decode_step_readout (worker)");
 }
 
 // --- edge / boundary ---

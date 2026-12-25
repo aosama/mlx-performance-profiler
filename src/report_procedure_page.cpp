@@ -104,6 +104,22 @@ std::string describe_top_wait_kernels(const BlockingWaitBreakdown& breakdown) {
   return kernels_text.str();
 }
 
+std::string describe_top_wait_call_sites(const BlockingWaitBreakdown& breakdown) {
+  if (breakdown.top_call_sites.empty()) {
+    return "—";
+  }
+  std::ostringstream sites_text;
+  const std::size_t shown_count = std::min<std::size_t>(breakdown.top_call_sites.size(), 3);
+  for (std::size_t site_index = 0; site_index < shown_count; ++site_index) {
+    if (site_index > 0) {
+      sites_text << ", ";
+    }
+    const BlockingWaitCallSiteAttribution& site_entry = breakdown.top_call_sites[site_index];
+    sites_text << site_entry.caller_symbol << " ×" << site_entry.wait_count;
+  }
+  return sites_text.str();
+}
+
 std::string render_wait_breakdown_row(const ProcedureMeasurement& procedure_measurement) {
   const BlockingWaitBreakdown breakdown =
       summarize_blocking_waits(procedure_measurement.observed_blocking_waits);
@@ -112,7 +128,8 @@ std::string render_wait_breakdown_row(const ProcedureMeasurement& procedure_meas
            << escape_html_text(describe_wait_categories(breakdown)) << "</td><td class=\"number\">"
            << breakdown.zero_submission_wait_count << " / " << breakdown.single_submission_wait_count
            << " / " << breakdown.batched_submission_wait_count << "</td><td><code>"
-           << escape_html_text(describe_top_wait_kernels(breakdown)) << "</code></td></tr>";
+           << escape_html_text(describe_top_wait_kernels(breakdown)) << "</code></td><td><code>"
+           << escape_html_text(describe_top_wait_call_sites(breakdown)) << "</code></td></tr>";
   return row_html.str();
 }
 
@@ -131,7 +148,8 @@ std::string render_handoffs(const PairedProcedureMeasurement& paired_measurement
       !paired_measurement.candidate.observed_blocking_waits.empty()) {
     section_html << "<h3>Blocking wait breakdown (observed run)</h3><div class=\"table-wrap\"><table>"
                  << "<thead><tr><th>Procedure</th><th>Wait categories</th>"
-                 << "<th>Granularity (0 / 1 / 2+ buffers)</th><th>Top preceding kernels</th></tr></thead><tbody>"
+                 << "<th>Granularity (0 / 1 / 2+ buffers)</th><th>Top preceding kernels</th>"
+                 << "<th>Top wait call sites</th></tr></thead><tbody>"
                  << render_wait_breakdown_row(paired_measurement.baseline)
                  << render_wait_breakdown_row(paired_measurement.candidate)
                  << "</tbody></table></div>";
