@@ -257,9 +257,13 @@
                 "items": {
                   "type": "object",
                   "required": [
+                    "bytes_read",
+                    "bytes_written",
                     "depth",
                     "duration_us",
                     "end_us",
+                    "io_operation_count",
+                    "is_worker_thread",
                     "name",
                     "start_us"
                   ],
@@ -278,6 +282,21 @@
                     },
                     "depth": {
                       "type": "integer"
+                    },
+                    "bytes_read": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "bytes_written": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "io_operation_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "is_worker_thread": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -571,25 +590,64 @@
             "object",
             "null"
           ],
-          "description": "CPU/GPU overlap and critical-path stall summary for mixed CPU+GPU graphs (#68); null when the graph does not use both a CPU stream and a GPU stream.",
+          "description": "CPU/GPU overlap, causal 3-slice CPU stall breakdown, and storage I/O bandwidth attribution for mixed CPU+GPU graphs (#68, #131); null when the graph does not use both a CPU stream and a GPU stream.",
           "required": [
+            "correlated_host_spans",
+            "cpu_bookkeeping_us",
             "cpu_stream_busy_us",
+            "effective_storage_gib_per_s",
             "gpu_busy_us",
             "gpu_stalled_on_cpu_us",
-            "overlapped_cpu_gpu_us"
+            "gpu_to_cpu_signal_us",
+            "mean_io_bytes_per_op",
+            "overlapped_cpu_gpu_us",
+            "storage_bytes_read",
+            "storage_bytes_written",
+            "storage_io_operations",
+            "storage_io_us"
           ],
           "properties": {
-            "gpu_busy_us": {
-              "type": "number"
-            },
-            "cpu_stream_busy_us": {
-              "type": "number"
-            },
-            "overlapped_cpu_gpu_us": {
-              "type": "number"
-            },
-            "gpu_stalled_on_cpu_us": {
-              "type": "number"
+            "gpu_busy_us": { "type": "number" },
+            "cpu_stream_busy_us": { "type": "number" },
+            "overlapped_cpu_gpu_us": { "type": "number" },
+            "gpu_stalled_on_cpu_us": { "type": "number" },
+            "gpu_to_cpu_signal_us": { "type": "number" },
+            "cpu_bookkeeping_us": { "type": "number" },
+            "storage_io_us": { "type": "number" },
+            "storage_bytes_read": { "type": "number" },
+            "storage_bytes_written": { "type": "number" },
+            "storage_io_operations": { "type": "integer" },
+            "effective_storage_gib_per_s": { "type": "number" },
+            "mean_io_bytes_per_op": { "type": "number" },
+            "correlated_host_spans": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "bytes_read",
+                  "bytes_written",
+                  "depth",
+                  "duration_us",
+                  "end_us",
+                  "io_operation_count",
+                  "is_worker_thread",
+                  "name",
+                  "node_position",
+                  "start_us"
+                ],
+                "properties": {
+                  "node_position": { "type": ["integer", "null"] },
+                  "name": { "type": "string" },
+                  "start_us": { "type": "number" },
+                  "end_us": { "type": "number" },
+                  "duration_us": { "type": "number" },
+                  "depth": { "type": "integer" },
+                  "bytes_read": { "type": "number" },
+                  "bytes_written": { "type": "number" },
+                  "io_operation_count": { "type": "integer" },
+                  "is_worker_thread": { "type": "boolean" }
+                }
+              }
             }
           }
         }
@@ -654,6 +712,7 @@
           "classification",
           "completed_us",
           "compute_us",
+          "cpu_bookkeeping_us",
           "critical_path_gpu_stall_us",
           "cross_stream_input_positions",
           "data_and_arithmetic",
@@ -662,6 +721,7 @@
           "gpu_idle_before_us",
           "gpu_scheduling_us",
           "gpu_started_us",
+          "gpu_to_cpu_signal_us",
           "has_non_contiguous_input",
           "input_positions",
           "is_compute_gpu_measured",
@@ -681,6 +741,7 @@
           "serial_duration_us",
           "shape",
           "stage_position",
+          "storage_io_us",
           "stream_index",
           "wait_on_host_us",
           "wait_on_other_stream_us",
@@ -747,6 +808,15 @@
               "null"
             ],
             "description": "Portion of this CPU-stream node's active duration during which the GPU sat idle waiting on this node's output; null for GPU nodes or non-mixed/per-stage runs."
+          },
+          "gpu_to_cpu_signal_us": {
+            "type": ["number", "null"]
+          },
+          "cpu_bookkeeping_us": {
+            "type": ["number", "null"]
+          },
+          "storage_io_us": {
+            "type": ["number", "null"]
           },
           "input_positions": {
             "type": "array",

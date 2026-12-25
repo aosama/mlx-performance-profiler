@@ -29,6 +29,12 @@ void mlx_perf_end_host_span(void) {
   mlx_perf::end_host_span();
 }
 
+void mlx_perf_record_host_span_io(uint64_t bytes_read,
+                                  uint64_t bytes_written,
+                                  uint32_t io_operation_count) {
+  mlx_perf::record_host_span_io(bytes_read, bytes_written, io_operation_count);
+}
+
 mlx_perf_round* mlx_perf_round_create(const char* round_name) {
   try {
     mlx_perf::clear_last_c_api_error();

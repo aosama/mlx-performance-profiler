@@ -136,10 +136,12 @@ GpuTimeline capture_gpu_timeline(
   IssueInstants issue_instants;
   const int node_count = static_cast<int>(captured_graph.topological.size());
   const Clock::time_point pass_started_at = Clock::now();
+  HostSpanRecordingScope execution_span_scope(RecordingReach::whole_process, pass_started_at);
   GpuExecutionProbe command_buffer_probe(node_count, pass_started_at);
   const CompletionTracker tracker = dispatch_and_observe(
       captured_graph, stream_index_to_stream, pass_started_at, issue_instants,
       command_buffer_probe);
+  std::vector<HostSpan> execution_spans = execution_span_scope.take_spans();
   const std::vector<GpuExecutionWindow> position_to_gpu_window =
       command_buffer_probe.read_windows();
   const std::vector<double> position_to_ready_microseconds =
@@ -173,6 +175,7 @@ GpuTimeline capture_gpu_timeline(
   }
   gpu_timeline.observed_command_buffer_count =
       command_buffer_probe.count_completed_command_buffers();
+  gpu_timeline.execution_host_spans = std::move(execution_spans);
   gpu_timeline.streams = summarize_streams(
       collect_timed_units(gpu_timeline), stream_index_to_stream);
   return gpu_timeline;

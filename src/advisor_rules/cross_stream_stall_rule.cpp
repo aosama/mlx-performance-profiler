@@ -1,6 +1,7 @@
 #include "advisor_rules/cross_stream_stall_rule.h"
 
 #include "mixed_stream_overlap.h"
+#include "storage_io_attribution.h"
 #include "text_format.h"
 
 #include <algorithm>
@@ -16,6 +17,15 @@ constexpr double MIN_CROSS_STREAM_STALL_MICROSECONDS = 250.0;
 constexpr double MIN_CROSS_STREAM_STALL_SHARE = 0.05;
 constexpr double MIN_REPORTED_PRODUCER_STALL_MICROSECONDS = 10.0;
 constexpr double MIN_REPORTED_PRODUCER_STALL_SHARE = 0.01;
+constexpr double MIN_STORAGE_IO_STALL_MICROSECONDS = 250.0;
+constexpr double SMALL_IO_MAX_MEAN_BYTES_PER_OP = 256.0 * 1024.0;
+constexpr double LOW_STORAGE_BANDWIDTH_GIB_PER_S = 1.0;
+
+std::string format_gib_per_second(double gib_per_s) {
+  char formatted[32];
+  std::snprintf(formatted, sizeof(formatted), "%.2f GiB/s", gib_per_s);
+  return formatted;
+}
 
 std::string format_percent_share(double fraction) {
   char formatted[24];
@@ -122,10 +132,116 @@ std::string format_top_producers(const std::vector<std::pair<std::string, double
   return text;
 }
 
+void evaluate_storage_io_stall_findings(const PlanAdvisorContext& advisor_context,
+                                        std::vector<AdvisorFinding>& findings) {
+  std::vector<HostSpan> candidate_spans = advisor_context.gpu_timeline.execution_host_spans;
+  if (candidate_spans.empty()) {
+    for (const GraphBuildPass& pass : advisor_context.graph_build_passes) {
+      if (pass.pass_name == "job_wall" || pass.pass_name == "timeline") {
+        candidate_spans.insert(candidate_spans.end(), pass.host_spans.begin(),
+                               pass.host_spans.end());
+        break;
+      }
+    }
+  }
+  const StorageIoSummary io = summarize_storage_io_spans(candidate_spans);
+  if (io.storage_io_microseconds < MIN_STORAGE_IO_STALL_MICROSECONDS || io.total_bytes() == 0) {
+    return;
+  }
+  const MixedStreamOverlap overlap = analyze_mixed_stream_overlap(advisor_context.gpu_timeline);
+  std::vector<int> io_positions;
+  for (const CorrelatedHostSpan& item : overlap.stall_decomposition.correlated_spans) {
+    if (item.matched_node_position >= 0 && item.span.has_storage_io()) {
+      io_positions.push_back(item.matched_node_position);
+    }
+  }
+
+  const bool is_scattered_low_bw =
+      io.total_io_operations >= 4 &&
+      io.mean_transfer_bytes_per_op < SMALL_IO_MAX_MEAN_BYTES_PER_OP &&
+      io.effective_bandwidth_gib_per_second < LOW_STORAGE_BANDWIDTH_GIB_PER_S;
+  if (is_scattered_low_bw) {
+    const double recoverable_us = io.storage_io_microseconds * 0.75;
+    AdvisorFinding finding;
+    finding.rule_id = "scattered_low_bandwidth_storage_io";
+    finding.category = "storage_io";
+    finding.kernel_family = "StorageIO";
+    finding.severity = std::max(
+        AdvisorSeverity::warning,
+        classify_savings_severity(recoverable_us, advisor_context.total_reference_microseconds, 0));
+    finding.title = "Scattered storage I/O (" + std::to_string(io.total_io_operations) +
+                    " ops, " + format_bytes(static_cast<std::size_t>(io.mean_transfer_bytes_per_op)) +
+                    "/op) achieved only " + format_gib_per_second(io.effective_bandwidth_gib_per_second);
+    finding.summary =
+        "Host storage spans moved " + format_bytes(static_cast<std::size_t>(io.total_bytes())) +
+        " across " + std::to_string(io.total_io_operations) + " small I/O operations in " +
+        format_microseconds(io.storage_io_microseconds) + " (" +
+        format_gib_per_second(io.effective_bandwidth_gib_per_second) +
+        "), indicating syscall fragmentation or uncoalesced random reads.";
+    finding.recommendation =
+        "Coalesce adjacent tensor/page reads into larger contiguous transfers (>= 1 MiB per "
+        "pread/preadv) and review file-cache / read-ahead hints so streaming approaches peak "
+        "NVMe bandwidth.";
+    finding.node_positions = std::move(io_positions);
+    finding.estimated_savings_microseconds = recoverable_us;
+    finding.evidence = {
+        {"effective_bandwidth_gib_per_s",
+         format_gib_per_second(io.effective_bandwidth_gib_per_second)},
+        {"io_operation_count", std::to_string(io.total_io_operations)},
+        {"mean_transfer_bytes_per_op",
+         std::to_string(static_cast<std::uint64_t>(io.mean_transfer_bytes_per_op))},
+        {"storage_io_us", format_microseconds(io.storage_io_microseconds)},
+        {"total_io_bytes", std::to_string(io.total_bytes())},
+    };
+    findings.push_back(std::move(finding));
+    return;
+  }
+
+  const double critical_stall_us = overlap.is_mixed() && overlap.gpu_stalled_on_cpu_microseconds > 0.0
+      ? std::min(io.storage_io_microseconds, overlap.gpu_stalled_on_cpu_microseconds)
+      : 0.0;
+  if (critical_stall_us >= MIN_STORAGE_IO_STALL_MICROSECONDS) {
+    AdvisorFinding finding;
+    finding.rule_id = "critical_path_storage_stall";
+    finding.category = "storage_io";
+    finding.kernel_family = "StorageIO";
+    finding.severity = std::max(
+        AdvisorSeverity::warning,
+        classify_savings_severity(critical_stall_us,
+                                  advisor_context.total_reference_microseconds + critical_stall_us,
+                                  0));
+    finding.title = "Critical-path storage I/O (" +
+                    format_bytes(static_cast<std::size_t>(io.total_bytes())) + " at " +
+                    format_gib_per_second(io.effective_bandwidth_gib_per_second) +
+                    ") left GPU idle for " + format_microseconds(critical_stall_us);
+    finding.summary =
+        "CPU-stream storage transfers (" + format_bytes(static_cast<std::size_t>(io.total_bytes())) +
+        " over " + format_microseconds(io.storage_io_microseconds) + " at " +
+        format_gib_per_second(io.effective_bandwidth_gib_per_second) +
+        ") executed synchronously on the GPU critical path.";
+    finding.recommendation =
+        "Double-buffer and prefetch upcoming layer weights/pages asynchronously while earlier GPU "
+        "layers execute, or raise resident cache retention / narrower quantization to cut streamed "
+        "bytes.";
+    finding.node_positions = std::move(io_positions);
+    finding.estimated_savings_microseconds = critical_stall_us;
+    finding.evidence = {
+        {"critical_gpu_stall_us", format_microseconds(critical_stall_us)},
+        {"effective_bandwidth_gib_per_s",
+         format_gib_per_second(io.effective_bandwidth_gib_per_second)},
+        {"io_operation_count", std::to_string(io.total_io_operations)},
+        {"storage_io_us", format_microseconds(io.storage_io_microseconds)},
+        {"total_io_bytes", std::to_string(io.total_bytes())},
+    };
+    findings.push_back(std::move(finding));
+  }
+}
+
 } // namespace
 
 void evaluate_cross_stream_stall_rule(const PlanAdvisorContext& advisor_context,
                                       std::vector<AdvisorFinding>& findings) {
+  evaluate_storage_io_stall_findings(advisor_context, findings);
   const BlockingCpuSummary summary = collect_blocking_cpu_producers(advisor_context);
   const double stall_us = summary.total_gpu_stall_microseconds;
   if (stall_us < MIN_CROSS_STREAM_STALL_MICROSECONDS) {

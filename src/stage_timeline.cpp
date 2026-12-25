@@ -324,11 +324,13 @@ GpuTimeline capture_stage_timeline(
   const std::vector<StageTaskDependencies> task_to_dependencies =
       derive_task_dependencies(layout, position_to_dependencies);
   const TimelineClock::time_point pass_started_at = TimelineClock::now();
+  HostSpanRecordingScope execution_span_scope(RecordingReach::whole_process, pass_started_at);
   GpuExecutionProbe command_buffer_probe(
       static_cast<int>(layout.stage_tasks.size()), pass_started_at);
   const StageTaskInstants task_instants = dispatch_and_observe_stages(
       captured_graph, stream_index_to_stream, stage_plan, layout, pass_started_at,
       command_buffer_probe);
+  std::vector<HostSpan> execution_spans = execution_span_scope.take_spans();
   const std::vector<GpuExecutionWindow> task_to_gpu_window = tighten_marker_ends(
       command_buffer_probe.read_windows(), task_instants.task_to_completed_microseconds);
   const std::vector<double> task_to_ready_microseconds = build_ready_microseconds(
@@ -350,6 +352,7 @@ GpuTimeline capture_stage_timeline(
   gpu_timeline.observed_command_buffer_count =
       command_buffer_probe.count_completed_command_buffers();
   gpu_timeline.is_command_buffer_count_lower_bound = true;
+  gpu_timeline.execution_host_spans = std::move(execution_spans);
   gpu_timeline.streams = summarize_streams(
       collect_timed_units(gpu_timeline), stream_index_to_stream);
   return gpu_timeline;

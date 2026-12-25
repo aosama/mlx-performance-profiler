@@ -279,6 +279,7 @@ void attribute_node_cpu_stalls(
 MixedStreamOverlap analyze_mixed_stream_overlap(const GpuTimeline& gpu_timeline) {
   MixedStreamOverlap overlap;
   overlap.node_position_to_overlap.resize(gpu_timeline.nodes.size());
+  overlap.stall_decomposition = correlate_cpu_stream_spans(gpu_timeline);
   const auto stream_index_to_is_gpu = build_stream_device_map(gpu_timeline, overlap);
   if (!overlap.is_mixed()) {
     return overlap;
@@ -298,6 +299,18 @@ MixedStreamOverlap analyze_mixed_stream_overlap(const GpuTimeline& gpu_timeline)
       gpu_timeline, stream_index_to_is_gpu, busy_intervals.gpu_busy, overlap);
   attribute_node_cpu_stalls(gpu_timeline, stream_index_to_is_gpu, busy_intervals.gpu_busy,
                             node_active_windows, overlap);
+  for (std::size_t pos = 0; pos < overlap.node_position_to_overlap.size(); ++pos) {
+    if (overlap.node_position_to_overlap[pos].is_measured &&
+        pos < overlap.stall_decomposition.node_position_to_slices.size()) {
+      const CpuNodeSpanSlices& slices = overlap.stall_decomposition.node_position_to_slices[pos];
+      overlap.node_position_to_overlap[pos].gpu_to_cpu_signal_microseconds =
+          slices.gpu_to_cpu_signal_microseconds;
+      overlap.node_position_to_overlap[pos].cpu_bookkeeping_microseconds =
+          slices.cpu_bookkeeping_microseconds;
+      overlap.node_position_to_overlap[pos].storage_io_microseconds =
+          slices.storage_io_microseconds;
+    }
+  }
   return overlap;
 }
 
@@ -305,11 +318,38 @@ JsonValue build_mixed_stream_overlap_record(const MixedStreamOverlap& overlap) {
   if (!overlap.is_mixed()) {
     return JsonValue();
   }
+  JsonValue::Array correlated_records;
+  for (const CorrelatedHostSpan& item : overlap.stall_decomposition.correlated_spans) {
+    correlated_records.push_back(JsonValue(Object{
+        {"node_position",
+         item.matched_node_position >= 0 ? json_number(item.matched_node_position) : JsonValue()},
+        {"name", json_text(item.span.name)},
+        {"start_us", json_number(item.span.start_microseconds)},
+        {"end_us", json_number(item.span.end_microseconds)},
+        {"duration_us", json_number(item.span.duration_microseconds())},
+        {"depth", json_number(item.span.depth)},
+        {"bytes_read", json_number(static_cast<double>(item.span.bytes_read))},
+        {"bytes_written", json_number(static_cast<double>(item.span.bytes_written))},
+        {"io_operation_count", json_number(item.span.io_operation_count)},
+        {"is_worker_thread", JsonValue(item.span.is_worker_thread)}}));
+  }
+  const StorageIoSummary& io = overlap.stall_decomposition.storage_io;
   return JsonValue(Object{
       {"gpu_busy_us", json_number(overlap.gpu_busy_microseconds)},
       {"cpu_stream_busy_us", json_number(overlap.cpu_stream_busy_microseconds)},
       {"overlapped_cpu_gpu_us", json_number(overlap.overlapped_cpu_gpu_microseconds)},
-      {"gpu_stalled_on_cpu_us", json_number(overlap.gpu_stalled_on_cpu_microseconds)}});
+      {"gpu_stalled_on_cpu_us", json_number(overlap.gpu_stalled_on_cpu_microseconds)},
+      {"gpu_to_cpu_signal_us",
+       json_number(overlap.stall_decomposition.gpu_to_cpu_signal_microseconds)},
+      {"cpu_bookkeeping_us",
+       json_number(overlap.stall_decomposition.cpu_bookkeeping_microseconds)},
+      {"storage_io_us", json_number(overlap.stall_decomposition.storage_io_microseconds)},
+      {"storage_bytes_read", json_number(static_cast<double>(io.total_bytes_read))},
+      {"storage_bytes_written", json_number(static_cast<double>(io.total_bytes_written))},
+      {"storage_io_operations", json_number(static_cast<double>(io.total_io_operations))},
+      {"effective_storage_gib_per_s", json_number(io.effective_bandwidth_gib_per_second)},
+      {"mean_io_bytes_per_op", json_number(io.mean_transfer_bytes_per_op)},
+      {"correlated_host_spans", JsonValue(std::move(correlated_records))}});
 }
 
 } // namespace mlx_perf

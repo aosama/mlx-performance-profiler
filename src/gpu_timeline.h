@@ -31,6 +31,7 @@
 //    stream), so a node cannot start before its stream's previous node ends.
 
 #include "graph_model.h"
+#include "host_span_recorder.h"
 #include "latency_breakdown.h"
 #include "stage_plan.h"
 
@@ -113,6 +114,9 @@ struct GpuTimeline {
   // may commit mid-stage buffers the probe never holds.
   int observed_command_buffer_count = 0;
   bool is_command_buffer_count_lower_bound = false;
+  // Cross-thread host spans (and storage I/O byte annotations) captured
+  // across all threads during timeline execution (#131).
+  std::vector<HostSpan> execution_host_spans;
 };
 
 // The returned NodeTimeline::node pointers point into `captured_graph`, so it

@@ -16,7 +16,11 @@ JsonValue build_host_spans_array(const std::vector<HostSpan>& host_spans) {
         {"start_us", json_number(span.start_microseconds)},
         {"end_us", json_number(span.end_microseconds)},
         {"duration_us", json_number(span.duration_microseconds())},
-        {"depth", json_number(span.depth)}}));
+        {"depth", json_number(span.depth)},
+        {"bytes_read", json_number(static_cast<double>(span.bytes_read))},
+        {"bytes_written", json_number(static_cast<double>(span.bytes_written))},
+        {"io_operation_count", json_number(span.io_operation_count)},
+        {"is_worker_thread", JsonValue(span.is_worker_thread)}}));
   }
   return JsonValue(std::move(span_records));
 }

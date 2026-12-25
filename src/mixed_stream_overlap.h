@@ -7,6 +7,7 @@
 
 #include "gpu_timeline.h"
 #include "json_value.h"
+#include "storage_io_attribution.h"
 
 #include <vector>
 
@@ -16,6 +17,9 @@ struct CpuNodeOverlap {
   bool is_measured = false;
   double overlapped_with_gpu_microseconds = 0.0;
   double critical_path_gpu_stall_microseconds = 0.0;
+  double gpu_to_cpu_signal_microseconds = 0.0;
+  double cpu_bookkeeping_microseconds = 0.0;
+  double storage_io_microseconds = 0.0;
 };
 
 struct MixedStreamOverlap {
@@ -25,6 +29,7 @@ struct MixedStreamOverlap {
   double cpu_stream_busy_microseconds = 0.0;
   double overlapped_cpu_gpu_microseconds = 0.0;
   double gpu_stalled_on_cpu_microseconds = 0.0;
+  CpuStallDecomposition stall_decomposition;
   // Indexed by node position (matches GpuTimeline::nodes). Only timed
   // CPU-stream nodes in mixed CPU+GPU runs have is_measured == true.
   std::vector<CpuNodeOverlap> node_position_to_overlap;

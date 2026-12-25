@@ -280,6 +280,16 @@ void mlx_perf_end_host_span(void);
 
 Closes the most recently started host span on the calling thread. Safe no-op when no span or recording scope is active.
 
+### mlx_perf_record_host_span_io
+
+```c
+void mlx_perf_record_host_span_io(uint64_t bytes_read,
+                                  uint64_t bytes_written,
+                                  uint32_t io_operation_count);
+```
+
+Attaches storage I/O byte and syscall counts to the calling thread's innermost active host span (or emits an instantaneous `"storage_io"` span when called inside an active whole-process timeline, round, or observed-procedure scope without an open span). `io_operation_count == 0` defaults to `1` operation when bytes are non-zero. Zero-cost no-op outside an active profiler scope.
+
 ### mlx_perf_procedure_mark_step
 
 ```c

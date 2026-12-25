@@ -535,11 +535,15 @@ const char* mlx_perf_version(void);
  * next mlx_perf_* call on the same thread. */
 const char* mlx_perf_last_error(void);
 
-/* Scoped host-side phase markers (#78, #73): emit lightweight host timing
- * spans (e.g. "storage_read", "host_routing") inside graph builders or round
- * stages. Zero-cost no-op when no profiler scope is active on this thread. */
+/* Scoped host-side phase markers (#78, #73, #131): emit lightweight host
+ * timing spans (e.g. "storage_read", "host_routing") and optional storage I/O
+ * byte/syscall counts inside graph builders, CPU-stream callbacks, procedure
+ * runs, or round stages. Zero-cost no-op outside an active profiler scope. */
 void mlx_perf_begin_host_span(const char* span_name);
 void mlx_perf_end_host_span(void);
+void mlx_perf_record_host_span_io(uint64_t bytes_read,
+                                  uint64_t bytes_written,
+                                  uint32_t io_operation_count);
 
 /* Opaque handle for multi-stage round profiling (#73). */
 typedef struct mlx_perf_round mlx_perf_round;
