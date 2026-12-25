@@ -131,6 +131,7 @@ add_library(mlx_perf STATIC
     src/advisor_rules/memory_access_path_rule.cpp
     src/advisor_rules/buffer_donation_rule.cpp
     src/advisor_rules/unrolled_slice_update_rule.cpp
+    src/advisor_rules/data_independent_subgraph_rule.cpp
     src/advisor_rules/strided_copy_and_tiny_chain_rule.cpp
     src/advisor_rules/occupancy_cliff_rule.cpp
     src/advisor_rules/host_stall_rule.cpp

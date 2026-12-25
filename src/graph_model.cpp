@@ -50,6 +50,8 @@ void describe_output(const array& node, GraphNode& captured_node) {
 constexpr const char* CUSTOM_KERNEL_MANGLED_CLASS_NAME = "N3mlx4core4fast12CustomKernelE";
 constexpr std::string_view SLICE_MANGLED_CLASS_NAME = "N3mlx4core5SliceE";
 constexpr std::string_view SLICE_UPDATE_MANGLED_CLASS_NAME = "N3mlx4core11SliceUpdateE";
+constexpr std::string_view ARANGE_MANGLED_CLASS_NAME = "N3mlx4core6ArangeE";
+constexpr std::string_view TRANSPOSE_MANGLED_CLASS_NAME = "N3mlx4core9TransposeE";
 
 std::string read_kernel_name(const mlx::core::Primitive& node_primitive) {
   if (CUSTOM_KERNEL_PRIMITIVE_NAME != node_primitive.name() ||
@@ -77,6 +79,29 @@ void read_slice_bounds(const mlx::core::Primitive& node_primitive, GraphNode& ca
     captured_node.slice_start_indices.assign(starts.begin(), starts.end());
     captured_node.slice_end_indices.assign(ends.begin(), ends.end());
     captured_node.slice_strides.assign(strides.begin(), strides.end());
+    return;
+  }
+  if (mangled_name == ARANGE_MANGLED_CLASS_NAME) {
+    const auto [start, stop, step] =
+        static_cast<const mlx::core::Arange&>(node_primitive).state();
+    std::ostringstream state_stream;
+    state_stream.precision(17);
+    state_stream << "arange:" << start << "," << stop << "," << step;
+    captured_node.primitive_state_signature = state_stream.str();
+    return;
+  }
+  if (mangled_name == TRANSPOSE_MANGLED_CLASS_NAME) {
+    const std::vector<int> axes =
+        static_cast<const mlx::core::Transpose&>(node_primitive).state();
+    std::ostringstream state_stream;
+    state_stream << "axes:";
+    for (std::size_t idx = 0; idx < axes.size(); ++idx) {
+      if (idx > 0) {
+        state_stream << ",";
+      }
+      state_stream << axes[idx];
+    }
+    captured_node.primitive_state_signature = state_stream.str();
   }
 }
 
