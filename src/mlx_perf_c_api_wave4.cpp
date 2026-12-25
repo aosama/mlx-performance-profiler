@@ -15,8 +15,10 @@
 #include "paired_measurement.h"
 #include "profile_diff.h"
 #include "profile_diff_record.h"
+#include "regime_map_2d.h"
 #include "report_multi_row_audit_section.h"
 #include "report_profile_diff_page.h"
+#include "report_regime_map_page.h"
 #include "report_speculative_plan_section.h"
 #include "report_writer.h"
 #include "speculative_plan_record.h"
@@ -356,6 +358,105 @@ int mlx_perf_sweep_kernel_variants_to_report(
       summary_out->variant_count = static_cast<int>(sweep.ranked_variants.size());
       summary_out->winning_index = winning_input_index;
       summary_out->best_speedup_vs_baseline = sweep.best_speedup_vs_baseline;
+    }
+    return 0;
+  } catch (...) {
+    return record_failure_in_flight();
+  }
+}
+
+int mlx_perf_map_2d_regime_to_report(const char* x_parameter_name,
+                                     const double* x_values,
+                                     size_t x_count,
+                                     const char* y_parameter_name,
+                                     const double* y_values,
+                                     size_t y_count,
+                                     const mlx_perf_2d_variant* variants,
+                                     size_t variant_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     const mlx_perf_regime_map_options* options,
+                                     mlx_perf_regime_map_summary* summary_out) {
+  constexpr const char* ENTRY_NAME = "mlx_perf_map_2d_regime_to_report";
+  try {
+    clear_last_c_api_error();
+    require_strings({x_parameter_name, y_parameter_name, output_directory, report_file_base},
+                    ENTRY_NAME);
+    if (x_values == nullptr || x_count == 0 || y_values == nullptr || y_count == 0 ||
+        variants == nullptr) {
+      throw std::invalid_argument(std::string(ENTRY_NAME) + ": null argument");
+    }
+    if (variant_count < 2) {
+      throw std::invalid_argument(std::string(ENTRY_NAME) + ": at least 2 variants are required");
+    }
+    RegimeMapOptions map_options;
+    if (options != nullptr) {
+      if (options->struct_size < sizeof(size_t) ||
+          options->struct_size > sizeof(mlx_perf_regime_map_options)) {
+        throw std::invalid_argument(std::string(ENTRY_NAME) + ": invalid options struct_size");
+      }
+      if (options->round_count < 0 || options->screening_round_count < 0) {
+        throw std::invalid_argument(std::string(ENTRY_NAME) + ": round_count must not be negative");
+      }
+      if (options->round_count > 0) {
+        map_options.round_count = options->round_count;
+      }
+      if (options->screening_round_count > 0) {
+        map_options.screening_round_count = options->screening_round_count;
+      }
+      map_options.adaptive_sampling = (options->disable_adaptive_sampling == 0);
+      map_options.allow_different_outputs = (options->allow_different_outputs != 0);
+      if (options->max_allowed_output_difference > 0.0) {
+        map_options.max_allowed_output_difference = options->max_allowed_output_difference;
+      }
+    }
+
+    std::vector<Regime2DVariantBuilder> cpp_variants;
+    cpp_variants.reserve(variant_count);
+    for (std::size_t idx = 0; idx < variant_count; ++idx) {
+      require_strings({variants[idx].variant_name}, ENTRY_NAME);
+      if (variants[idx].build_graph == nullptr) {
+        throw std::invalid_argument(std::string(ENTRY_NAME) + ": null argument");
+      }
+      const mlx_perf_2d_variant c_variant = variants[idx];
+      cpp_variants.push_back(Regime2DVariantBuilder{
+          c_variant.variant_name,
+          [c_variant](double x_val, double y_val) -> std::vector<mlx::core::array> {
+            mlx_vector_array handle = mlx_vector_array_new();
+            const int status = c_variant.build_graph(handle, x_val, y_val, c_variant.builder_payload);
+            if (status != 0) {
+              mlx_vector_array_free(handle);
+              throw std::runtime_error("build_graph callback returned " + std::to_string(status));
+            }
+            std::vector<mlx::core::array> outputs = read_mlx_c_vector(handle);
+            mlx_vector_array_free(handle);
+            if (outputs.empty()) {
+              throw std::runtime_error("build_graph callback produced no outputs");
+            }
+            return outputs;
+          }});
+    }
+
+    const RegimeMapResult regime_map = map_2d_regime(
+        x_parameter_name, std::vector<double>(x_values, x_values + x_count),
+        y_parameter_name, std::vector<double>(y_values, y_values + y_count),
+        cpp_variants, map_options);
+    const std::string title =
+        (report_title != nullptr && report_title[0] != '\0') ? std::string(report_title)
+                                                             : "2D Regime Map";
+    const std::string base_path = std::string(output_directory) + "/" + report_file_base;
+    if (!write_text_file(base_path + ".json", write_json(build_regime_map_record(regime_map))) ||
+        !write_text_file(base_path + ".html", build_regime_map_report_document(regime_map, title))) {
+      throw std::runtime_error("cannot write the report into " + std::string(output_directory));
+    }
+    if (summary_out != nullptr) {
+      summary_out->variant_count = static_cast<int>(regime_map.variant_names.size());
+      summary_out->total_cell_count = regime_map.total_cell_count;
+      summary_out->evaluated_cell_count = regime_map.evaluated_cell_count;
+      summary_out->frontier_cell_count = regime_map.frontier_cell_count;
+      summary_out->interpolated_cell_count = regime_map.interpolated_cell_count;
+      summary_out->dispatch_rule_count = static_cast<int>(regime_map.dispatch_rules.size());
     }
     return 0;
   } catch (...) {

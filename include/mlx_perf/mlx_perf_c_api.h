@@ -734,6 +734,59 @@ int mlx_perf_compare_exported_functions_to_report(
     int compact_report,
     mlx_perf_comparison_summary* summary);
 
+/* Two-parameter graph builder callback for 2D regime mapping (#130). */
+typedef int (*mlx_perf_build_graph_for_2d_fn)(mlx_vector_array fresh_outputs,
+                                              double x_value,
+                                              double y_value,
+                                              void* builder_payload);
+
+/* One candidate implementation for mlx_perf_map_2d_regime_to_report (#130). */
+typedef struct mlx_perf_2d_variant {
+  const char* variant_name;
+  mlx_perf_build_graph_for_2d_fn build_graph;
+  void* builder_payload;
+} mlx_perf_2d_variant;
+
+/* Options for mlx_perf_map_2d_regime_to_report (#130). Always zero-initialize
+ * and set `struct_size = sizeof(mlx_perf_regime_map_options)`. */
+typedef struct mlx_perf_regime_map_options {
+  size_t struct_size;
+  int round_count;
+  int screening_round_count;
+  int disable_adaptive_sampling;
+  int allow_different_outputs;
+  double max_allowed_output_difference;
+} mlx_perf_regime_map_options;
+
+/* Headline counts returned by mlx_perf_map_2d_regime_to_report (#130). */
+typedef struct mlx_perf_regime_map_summary {
+  int variant_count;
+  int total_cell_count;
+  int evaluated_cell_count;
+  int frontier_cell_count;
+  int interpolated_cell_count;
+  int dispatch_rule_count;
+} mlx_perf_regime_map_summary;
+
+/* Maps the fastest variant across a 2D parameter grid (`x_values[0..x_count-1]`
+ * by `y_values[0..y_count-1]`) using coarse-to-fine adaptive frontier sampling,
+ * synthesizes a piecewise dispatch table, and writes
+ * `<output_directory>/<report_file_base>.{json,html}` (#130).
+ * `options` and `summary_out` may be NULL. */
+int mlx_perf_map_2d_regime_to_report(const char* x_parameter_name,
+                                     const double* x_values,
+                                     size_t x_count,
+                                     const char* y_parameter_name,
+                                     const double* y_values,
+                                     size_t y_count,
+                                     const mlx_perf_2d_variant* variants,
+                                     size_t variant_count,
+                                     const char* report_title,
+                                     const char* output_directory,
+                                     const char* report_file_base,
+                                     const mlx_perf_regime_map_options* options,
+                                     mlx_perf_regime_map_summary* summary_out);
+
 #ifdef __cplusplus
 }
 #endif
